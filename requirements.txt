@@ -1,0 +1,11 @@
+anthropic>=2.21
+mcp>=1.20,<2
+mss>=10
+pillow>=11
+pynput>=1.8
+sounddevice>=0.5
+numpy>=2
+faster-whisper>=1.2
+nvidia-cublas-cu12      # Whisper på grafikkortet
+nvidia-cudnn-cu12>=9,<10
+# Dexter (valfritt): pip install -e %USERPROFILE%\.fritt-fall\dexter\interfaces

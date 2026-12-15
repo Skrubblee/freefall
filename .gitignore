@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Genererad ögonblicksbild av all kod för granskning (skapas om vid behov)
+granskning/gemini-granskning-med-kod.md
+
+# Lokala loggar och inställningar
+*.log
+.env

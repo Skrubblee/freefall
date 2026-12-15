@@ -1,0 +1,199 @@
+"""Fritt falls egen muspekare: en himmelsblå pekare med namnlapp som glider dit agenten ska klicka.
+
+Windows har bara en riktig muspekare. Den här pekaren är ett eget, genomskinligt fönster
+som visar var Fritt fall jobbar, medan din riktiga pekare står kvar där du lämnade den.
+Precis vid ett klick hoppar den riktiga pekaren dit, klickar och hoppar tillbaka
+(se actions.Executor). Fönstret går att klicka igenom och syns inte i skärmbilderna.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+import tkinter as tk
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from .bubble import _font
+from .orb import (GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                  WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, _LayeredSurface, user32)
+
+W, H = 150, 86  # fönstret
+TX, TY = 34, 28  # pekarens spets i fönstret (plats runt om för klickringen)
+SS = 4
+TOP, BOTTOM = (125, 211, 252), (37, 99, 235)  # himmelsblå → djupblå
+LABEL = "Claude"
+
+
+def _sprite() -> np.ndarray:
+    """Ritar pekaren och namnlappen en gång (RGBA, ej förmultiplicerad)."""
+    big = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
+    k = 21 * SS  # pekarens höjd
+    ox, oy = TX * SS, TY * SS
+    shape = [(0, 0), (0, 0.98), (0.26, 0.74), (0.44, 1.12), (0.6, 1.05), (0.43, 0.68), (0.76, 0.66)]
+    pts = [(ox + x * k, oy + y * k) for x, y in shape]
+
+    # Skugga.
+    sh = Image.new("L", big.size, 0)
+    ImageDraw.Draw(sh).polygon([(x + 1.5 * SS, y + 2.5 * SS) for x, y in pts], fill=120)
+    sh = sh.filter(ImageFilter.GaussianBlur(3 * SS))
+    big.paste(Image.new("RGBA", big.size, (0, 0, 0, 255)), (0, 0), sh)
+
+    # Vit kant och gradientfylld kropp.
+    edge = Image.new("L", big.size, 0)
+    ImageDraw.Draw(edge).polygon(pts, fill=255)
+    edge = edge.filter(ImageFilter.MaxFilter(2 * int(1.6 * SS) + 1))
+    big.paste(Image.new("RGBA", big.size, (255, 255, 255, 255)), (0, 0), edge)
+    body = Image.new("L", big.size, 0)
+    ImageDraw.Draw(body).polygon(pts, fill=255)
+    t = np.clip((np.arange(H * SS, dtype=np.float32) - oy) / (k * 1.1), 0, 1)[:, None, None]
+    grad = (np.array(TOP, np.float32) * (1 - t) + np.array(BOTTOM, np.float32) * t)
+    grad = np.repeat(grad, W * SS, axis=1).astype(np.uint8)
+    big.paste(Image.fromarray(grad, "RGB").convert("RGBA"), (0, 0), body)
+
+    # Namnlapp nere till höger om pekaren.
+    font = _font(11 * SS, "Semibold")
+    tw = font.getlength(LABEL)
+    lx, ly = ox + 0.62 * k, oy + 0.98 * k
+    lw, lh = tw + 16 * SS, 19 * SS
+    d = ImageDraw.Draw(big)
+    d.rounded_rectangle([lx, ly, lx + lw, ly + lh], radius=lh / 2, fill=(37, 99, 235, 235))
+    grad2 = Image.new("RGBA", big.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad2)
+    gd.rounded_rectangle([lx, ly, lx + lw * 0.6, ly + lh], radius=lh / 2, fill=TOP + (235,))
+    grad2 = grad2.filter(ImageFilter.GaussianBlur(5 * SS))
+    mask = Image.new("L", big.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([lx, ly, lx + lw, ly + lh], radius=lh / 2, fill=255)
+    big.paste(grad2, (0, 0), Image.fromarray(np.minimum(np.asarray(mask),
+                                                        np.asarray(grad2.getchannel("A")))))
+    d.text((lx + 8 * SS, ly + lh / 2), LABEL, font=font, fill=(255, 255, 255, 255), anchor="lm")
+    return np.asarray(big.resize((W, H), Image.LANCZOS), dtype=np.float32)
+
+
+class AgentCursor:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.geometry(f"{W}x{H}+-32000+-32000")
+        self.win.update_idletasks()
+        self.hwnd = user32.GetParent(self.win.winfo_id()) or self.win.winfo_id()
+        style = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
+        user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT
+                              | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        user32.SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE)
+        self.surface = _LayeredSurface(W, H)
+        self.sprite = _sprite()
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        self._d = np.sqrt((xx - TX) ** 2 + (yy - TY) ** 2)
+        self.pos: tuple[float, float] | None = None  # spetsens skärmposition
+        self.alpha = 0.0
+        self.ring = None  # (starttid) för klickringen
+        self._glide = None  # (från, till, start, längd)
+        self._fade_job = None
+        self._job = None
+
+    # ---- anropas i tk-tråden ----
+    def glide(self, x: int, y: int, dur: float, start: tuple[int, int] | None = None):
+        self._cancel_fade()
+        if self.pos is None or self.alpha <= 0.01:
+            self.pos = start or (x, y)  # dyker upp där din pekare står och glider iväg
+        self._glide = (self.pos, (x, y), time.perf_counter(), max(dur, 0.001))
+        self._animate()
+
+    def set(self, x: int, y: int):
+        self._cancel_fade()
+        self._glide = None
+        self.pos = (x, y)
+        self.alpha = 1.0
+        self._draw()
+
+    def pulse(self, x: int, y: int):
+        self._cancel_fade()
+        if self._glide is None:
+            self.pos = (x, y)
+        self.alpha = 1.0
+        self.ring = time.perf_counter()
+        self._animate()
+
+    def finish(self):
+        """Uppgiften är klar: tona ut pekaren efter en kort stund."""
+        self._cancel_fade()
+        self._fade_job = self.root.after(900, self._fade)
+
+    def close(self):
+        self._cancel_fade()
+        if self._job:
+            self.root.after_cancel(self._job)
+        self.surface.close()
+
+    # ---- intern ----
+    def _cancel_fade(self):
+        if self._fade_job:
+            self.root.after_cancel(self._fade_job)
+            self._fade_job = None
+
+    def _fade(self):
+        self._fade_job = None
+        self.alpha -= 0.12
+        if self.alpha <= 0:
+            self.alpha = 0.0
+            self.pos = None
+            self._draw()
+            return
+        self._draw()
+        self._fade_job = self.root.after(16, self._fade)
+
+    def _animate(self):
+        if self._job:
+            self.root.after_cancel(self._job)
+            self._job = None
+        now = time.perf_counter()
+        busy = False
+        self.alpha = min(1.0, self.alpha + 0.25)
+        if self.alpha < 1.0:
+            busy = True
+        if self._glide:
+            (x0, y0), (x1, y1), t0, dur = self._glide
+            u = min(1.0, (now - t0) / dur)
+            e = 4 * u ** 3 if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2  # mjuk start och inbromsning
+            self.pos = (x0 + (x1 - x0) * e, y0 + (y1 - y0) * e)
+            if u >= 1.0:
+                self._glide = None
+            else:
+                busy = True
+        if self.ring is not None:
+            if now - self.ring > 0.32:
+                self.ring = None
+            else:
+                busy = True
+        self._draw()
+        if busy:
+            self._job = self.root.after(12, self._animate)
+
+    def _draw(self):
+        if self.surface.hdc is None:
+            return
+        if self.pos is None or self.alpha <= 0:
+            self.surface.push(self.hwnd, Image.new("RGBA", (W, H)), -32000, -32000)
+            return
+        img = self.sprite
+        if self.ring is not None:
+            p = min(1.0, (time.perf_counter() - self.ring) / 0.32)
+            r = 5 + 20 * (1 - (1 - p) ** 2)
+            ring = np.clip(1.6 - np.abs(self._d - r), 0, 1) * (1 - p) * 0.9
+            ring += np.exp(-(self._d / (7 + 6 * p)) ** 2) * (1 - p) * 0.35  # liten blixt vid spetsen
+            img = img.copy()
+            under = np.clip(ring - img[..., 3] / 255, 0, 1)  # ringen ritas under pekaren
+            col = np.array(TOP, np.float32)
+            a0 = img[..., 3:4] / 255
+            img[..., :3] = (img[..., :3] * a0 + col * under[..., None]) / np.maximum(a0 + under[..., None], 1e-4)
+            img[..., 3] = np.clip((a0[..., 0] + under) * 255, 0, 255)
+        if self.alpha < 1.0:
+            img = img.copy()
+            img[..., 3] *= self.alpha
+        x, y = self.pos
+        self.surface.push(self.hwnd, Image.fromarray(img.astype(np.uint8), "RGBA"),
+                          int(round(x)) - TX, int(round(y)) - TY)
