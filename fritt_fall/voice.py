@@ -7,6 +7,8 @@ Två sätt att prata:
   "Hej Claude, öppna YouTube"  → kommandot "öppna YouTube"
   "Hej Claude" … (paus) … "öppna YouTube"  → fungerar också
 - Tryck-för-att-prata: håll in höger Ctrl, prata, släpp.
+- Alltid lyssna (valfritt): inget väckningsord behövs. Allt du säger tolkas och ett
+  filter (intent.py) avgör om det var till Claude eller bara prat i rummet.
 
 Ljudet lämnar aldrig datorn.
 """
@@ -125,14 +127,19 @@ class Segmenter:
 
 class Voice:
     def __init__(self, on_text, on_status, model_size: str = "large-v3-turbo", language: str | None = "sv",
-                 wake_word: bool = True, armed_seconds: float = 8.0, on_level=None):
+                 wake_word: bool = True, armed_seconds: float = 8.0, on_level=None,
+                 gate_factory=None, always: bool = False):
         self.on_text = on_text
+        self.gate_factory = gate_factory  # skapar IntentGate första gången alltid-läget slås på
+        self.gate = None
+        self.always = False
         self.on_level = on_level
         self.on_status = on_status
         self.model_size = model_size
         self.language = language
         self.wake_word = wake_word
         self.armed_seconds = armed_seconds
+        self._want_always = always
         self.model = None
         self.device = "?"
         self._ptt = False
@@ -181,6 +188,27 @@ class Voice:
         hint = 'Säg "Hej Claude …" eller håll in höger Ctrl' if self.wake_word \
             else "Håll in höger Ctrl och prata"
         self.on_status(f"Redo – {hint}", "idle")
+        if self._want_always:
+            self.set_always(True)
+
+    # ---- alltid lyssna ----
+    def set_always(self, on: bool):
+        if on and self.gate is None:
+            if self.gate_factory is None:
+                print("[lyssna] Alltid-läget går inte att slå på här.")
+                return
+            self.gate = self.gate_factory()
+        if on and not self.wake_word:
+            print("[lyssna] Alltid-läget behöver mikrofonen (starta utan --utan-vakeord).")
+            return
+        self.always = on
+        if on:
+            print("[lyssna] Lyssnar alltid: prata som vanligt, jag reagerar bara när du pratar med mig. "
+                  "Säg \"Hej Claude, sluta lyssna hela tiden\" för att stänga av.")
+            self.on_status("Lyssnar alltid", "listening", "Jag reagerar bara när du pratar med mig")
+        else:
+            print('[lyssna] Alltid-läget är av. Säg "Hej Claude" först igen.')
+            self.on_status("Bara med Hej Claude", "idle", "Alltid-läget är av")
 
     @property
     def available(self) -> bool:
@@ -253,7 +281,10 @@ class Voice:
                 condition_on_previous_text=False,
                 # Får Whisper att stava väckningsordet och vanliga datorord rätt.
                 initial_prompt=("Hej Claude, " if wake else "") + DOMAIN_PROMPT)
-            return " ".join(s.text.strip() for s in segments).strip()
+            # Släng bitar som Whisper själv tror är tystnad eller gissningar.
+            keep = [s.text.strip() for s in segments
+                    if not (s.no_speech_prob > 0.6 and s.avg_logprob < -0.8)]
+            return " ".join(keep).strip()
 
     def _worker(self):
         while True:
@@ -280,7 +311,12 @@ class Voice:
                 self.on_status("Hörde inget", "idle")
             return
 
+        from .intent import is_noise
+        if is_noise(text, DOMAIN_PROMPT):
+            return  # utfyllnad, brus eller något Whisper hittade på
         woke, command = parse_wake(text)
+        if woke and self.gate is not None:
+            self.gate.recent.append((time.time(), text))
         if woke:
             print(f"[röst] Väckt ({ms:.0f} ms): {text!r}")
             _beep(1000)
@@ -297,6 +333,14 @@ class Voice:
             print(f"[röst] Kommando ({ms:.0f} ms): {text!r}")
             self._armed_until = 0
             self.on_text(text)
+        elif self.always and self.gate is not None and text:
+            yes, cmd, dt = self.gate.classify(text)
+            if yes:
+                print(f"[lyssna] Till Claude ({ms:.0f} + {dt * 1000:.0f} ms): {cmd!r}")
+                _beep(1200)
+                self.on_text(cmd)
+            else:
+                print(f"[lyssna] Bakgrund ({dt * 1000:.0f} ms): {text!r}")
         elif text and time.time() < self._ignored_hint_until:
             # Strax efter ett väckningsord: säg till i stället för att tiga.
             print(f"[röst] Ignorerat (säg \"Hej Claude\" först): {text!r}")

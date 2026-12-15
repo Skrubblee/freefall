@@ -3,10 +3,13 @@
 Styrning:
   Säg "Hej Claude, <kommando>"     → röstkommando (mikrofonen lyssnar lokalt)
   Håll in höger Ctrl och prata    → röstkommando (släpp när du pratat klart)
+  "Hej Claude, lyssna alltid"      → inget väckningsord behövs; den svarar bara när
+                                     du pratar med den (av: "sluta lyssna hela tiden")
   Skriv i konsolen + Enter         → textkommando
   Prata/skriv medan den jobbar     → rättar eller ändrar uppgiften direkt
   Rör musen                        → du tar över, agenten stannar
   Esc två gånger snabbt            → nödstopp
+  "alltid" i konsolen              → slå på/av alltid-lyssna-läget
   "ny" i konsolen                  → glöm tidigare sammanhang
   "avsluta" i konsolen             → stäng programmet
 """
@@ -16,6 +19,7 @@ from __future__ import annotations
 import argparse
 import math
 import queue
+import re
 import threading
 import time
 
@@ -58,6 +62,8 @@ def main():
                     help="låt Dexter-1 (lokal modell på grafikkortet) sköta musen")
     ap.add_argument("--utan-vakeord", action="store_true",
                     help='lyssna inte efter "Hej Claude" (bara höger Ctrl)')
+    ap.add_argument("--alltid-lyssna", action="store_true",
+                    help="lyssna hela tiden utan \"Hej Claude\"; reagerar bara när du pratar med den")
     ap.add_argument("--min-mus", action="store_true",
                     help="flytta din vanliga muspekare som förut i stället för Fritt falls egen pekare")
     args = ap.parse_args()
@@ -119,6 +125,15 @@ def main():
         if text.lower().strip(".!?,;\"' ") in STOP_WORDS:
             stop("Stopp-kommando.")
             return
+        low = text.lower()
+        if voice and re.search(r"\b(sluta lyssna|lyssna inte) (alltid|hela tiden)|bara (med|när jag säger) hej claude", low):
+            voice.set_always(False)
+            return
+        if voice and re.search(r"^\W*(lyssna (alltid|hela tiden)|alltid lyssna)\W*$", low):
+            voice.set_always(True)
+            return
+        if voice and voice.gate is not None:
+            voice.gate.note_task(text)
         if agent.running:
             agent.pending.put(text)  # rättelse mitt i uppgiften
             overlay.status(f"Uppfattat: {text}", "thinking")
@@ -157,13 +172,22 @@ def main():
     threading.Thread(target=watchdog, name="watchdog", daemon=True).start()
 
     # ---- röst ----
+    def make_gate():
+        from .intent import IntentGate
+        from .subscription import DEFAULT_CONFIG_DIR, claude_env, find_claude
+        import tempfile
+        from pathlib import Path
+        return IntentGate(args.claude or find_claude(), claude_env(DEFAULT_CONFIG_DIR),
+                          Path(tempfile.gettempdir()))
+
     voice = None
     if not args.utan_rost:
         try:
             from .voice import Voice
             voice = Voice(on_text=command, on_status=overlay.status, model_size=args.whisper,
                           language=None if args.sprak == "auto" else args.sprak,
-                          wake_word=not args.utan_vakeord, on_level=overlay.level)
+                          wake_word=not args.utan_vakeord, on_level=overlay.level,
+                          gate_factory=make_gate, always=args.alltid_lyssna)
         except Exception as e:  # t.ex. ljudbiblioteket saknas
             print(f"[röst] Röststyrning är avstängd ({e}). Du kan fortfarande skriva kommandon.")
             voice = None
@@ -201,6 +225,10 @@ def main():
             low = line.strip().lower()
             if low in ("avsluta", "quit", "exit"):
                 break
+            if low == "alltid":
+                if voice:
+                    voice.set_always(not voice.always)
+                continue
             if low == "ny":
                 agent.reset()
                 print("[fritt fall] Sammanhanget är rensat.")

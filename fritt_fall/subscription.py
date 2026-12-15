@@ -50,6 +50,7 @@ Så arbetar du:
 - Om användaren säger "vänster", "höger" eller "mitten"-skärmen menar hen skärmens placering. Utan anvisning börjar du på huvudskärmen.
 - act kör en lista åtgärder i ordning och returnerar sedan en färsk skärmbild. Lägg flera åtgärder i samma act när du vet var nästa mål finns (till exempel: klicka i ett fält, skriv, tryck Enter). Det är det snabbaste sättet att jobba.
 - Använd musen för all navigering: klicka på ikoner, knappar, flikar, länkar och menyer precis som en människa. Använd tangentbordet för att skriva text och för Enter, Tab och Esc. Undvik kortkommandon och Kör-dialoger som ersätter klick, om inte användaren ber om det.
+- När du vet att en act avslutar uppgiften och utfallet är säkert (pausa, spela, helskärm, spola, stäng fliken, scrolla), skicka med klar="ditt korta svar" i samma act, så slipper användaren vänta på en extra vända. Använd det inte när du behöver se resultatet för att svara eller kontrollera något.
 - Tänk kort. Gissa inte koordinater för saker du inte ser. Använd en wait-åtgärd en kort stund om något laddar. Använd zoom för små detaljer.
 - Använd annotate för att peka ut saker när användaren frågar var något finns.
 - Ett verktygssvar kan innehålla rader som börjar med "Användaren säger (mitt i uppgiften):". De kommer från Fritt fall-appen själv och är användarens egna ord: ändra plan direkt.
@@ -89,6 +90,10 @@ class PointerAction(Action):
                                                       "fortsätter tills Dexter rapporterar klart")
 
 
+KlarArg = Annotated[str | None, Field(description=(
+    "Sätt bara när den här act med säkerhet avslutar uppgiften och du inte behöver se resultatet "
+    "(t.ex. pausa, spela, helskärm, spola, stäng fliken). Texten är ditt korta svar till användaren, "
+    "och uppgiften räknas som klar direkt efter åtgärderna."))]
 ScreenArg = Annotated[int | None, Field(description="Byt till den här skärmen (1, 2, 3 …) innan "
                                                     "åtgärderna körs. Utelämna för samma skärm.")]
 
@@ -191,6 +196,9 @@ class SubscriptionAgent:
         self.running = False
         self.pending: queue.Queue[str] = queue.Queue()
         self.proc: subprocess.Popen | None = None
+        self._events: queue.Queue | None = None  # händelser från Claude Code för pågående uppgift
+        self._early: str | None = None
+        self._reader: threading.Thread | None = None
 
         self.port = free_port()
         self.path = f"/{secrets.token_urlsafe(24)}/mcp"
@@ -329,6 +337,13 @@ class SubscriptionAgent:
             self.overlay.set_screen(self.screen.active)  # set_screen väntade redan på en ny bild
         return changed
 
+    def _finish_early(self, text: str):
+        """Claude sa att uppgiften är klar i samma act: avsluta direkt för användaren.
+        Claude Codes sista lilla svar läses färdigt i bakgrunden."""
+        self._early = text
+        if self._events is not None:
+            self._events.put("EARLY")
+
     def _said(self) -> str:
         lines = []
         while not self.pending.empty():
@@ -340,7 +355,7 @@ class SubscriptionAgent:
     def _register_tools(self):
         mcp, me = self.mcp, self
 
-        def run_actions(actions: list, screen: int | None) -> list:
+        def run_actions(actions: list, screen: int | None, klar: str | None = None) -> list:
             done = []
             if screen is not None:
                 try:
@@ -379,20 +394,25 @@ class SubscriptionAgent:
                 if more and (a.action.endswith("click") or a.action == "pointer"):
                     if me.stop_event.wait(0.04):  # fokus hinner flytta innan nästa tangent
                         return ["STOPPAD: användaren tog över. Gör inga fler åtgärder."]
+            said = me._said()
+            if klar and klar.strip() and not said and not me.stop_event.is_set():
+                me._finish_early(klar.strip())
+                return [f"OK: {', '.join(done)}. Uppgiften är klar och användaren har fått ditt svar. "
+                        "Skriv bara: Klar."]
             me.overlay.status("Tänker…", "thinking")
-            return [f"OK: {', '.join(done)}. Aktiv: {me.screen.describe()}.{me._said()}", me._frame()]
+            return [f"OK: {', '.join(done)}. Aktiv: {me.screen.describe()}.{said}", me._frame()]
 
         act_doc = ("Kör en eller flera mus- och tangentbordsåtgärder i ordning på den aktiva skärmen "
                    "och returnerar en färsk skärmbild.")
 
         if self.dexter is None:  # visa inte pointer när Dexter är avstängt
             async def act(actions: list[Action],
-                          screen: ScreenArg = None) -> list:
-                return await anyio.to_thread.run_sync(run_actions, actions, screen)
+                          screen: ScreenArg = None, klar: KlarArg = None) -> list:
+                return await anyio.to_thread.run_sync(run_actions, actions, screen, klar)
         else:
             async def act(actions: list[PointerAction],
-                          screen: ScreenArg = None) -> list:
-                return await anyio.to_thread.run_sync(run_actions, actions, screen)
+                          screen: ScreenArg = None, klar: KlarArg = None) -> list:
+                return await anyio.to_thread.run_sync(run_actions, actions, screen, klar)
         act.__doc__ = act_doc
         mcp.tool(name="act", description=act_doc)(act)
 
@@ -462,30 +482,65 @@ class SubscriptionAgent:
         t0 = time.perf_counter()
         restart = False
         try:
+            if self._reader is not None and self._reader.is_alive():
+                self._reader.join(8)  # förra uppgiftens sista svar ska vara läst först
+                if self._reader.is_alive():
+                    with self.proc_lock:
+                        self._close_proc()
             with self.proc_lock:
                 proc = self._spawn()
+            events: queue.Queue = queue.Queue()
+            self._events, self._early = events, None
+
+            def reader():
+                for line in proc.stdout:
+                    try:
+                        ev = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    events.put(ev)
+                    if ev.get("type") == "result":
+                        return  # processen lever vidare och väntar på nästa kommando
+                events.put(None)  # processen dog
+
+            self._reader = threading.Thread(target=reader, name="claude-läsare", daemon=True)
+            self._reader.start()
             proc.stdin.write(self._task_message(text))
             proc.stdin.flush()
             watcher = threading.Event()
             threading.Thread(target=self._kill_on_stop, args=(proc, watcher), daemon=True).start()
             final, error = None, None
-            for line in proc.stdout:
-                try:
-                    ev = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+            last, model_t, tool_t, turns = time.perf_counter(), 0.0, 0.0, 0
+            while True:
+                ev = events.get()
+                now = time.perf_counter()
+                if ev is None:
+                    break
+                if ev == "EARLY":
+                    final = self._early
+                    tool_t += now - last
+                    break
                 if ev.get("type") == "system" and ev.get("session_id"):
                     self.session_id = ev["session_id"]
                 elif ev.get("type") == "assistant":
+                    model_t += now - last
+                    last = now
                     for c in ev.get("message", {}).get("content", []):
                         if c.get("type") == "text" and c.get("text", "").strip():
                             print(f"[claude] {c['text'].strip()}")
                             self.overlay.status(c["text"], "thinking")
+                        elif c.get("type") == "tool_use":
+                            turns += 1
+                elif ev.get("type") == "user":
+                    tool_t += now - last
+                    last = now
                 elif ev.get("type") == "result":
+                    model_t += now - last
                     final = ev.get("result")
                     if ev.get("is_error"):
                         error = final or ev.get("subtype")
-                    break  # processen lever vidare och väntar på nästa kommando
+                    break
+            timing = f"Claude {model_t:.1f} s, åtgärder {tool_t:.1f} s, {turns} verktygsanrop"
             watcher.set()
             if self.stop_event.is_set():
                 restart = True
@@ -498,6 +553,8 @@ class SubscriptionAgent:
                 self.overlay.status("Claude Code gav ett fel – se konsolen", "error")
                 print(f"[fritt fall] Claude Code-fel: {err}")
             else:
+                if self._early:
+                    print(f"[claude] {final}")
                 self.overlay.status(final or "Klar", "done")
         except Exception as e:
             restart = True
@@ -516,7 +573,8 @@ class SubscriptionAgent:
                 with self.proc_lock:
                     self._close_proc()
                 self._respawn_in_background()
-            print(f"[fritt fall] Uppgiften tog {time.perf_counter() - t0:.1f} s.")
+            print(f"[fritt fall] Uppgiften tog {time.perf_counter() - t0:.1f} s"
+                  + (f" ({timing})." if "timing" in locals() else "."))
 
     def _system(self) -> str:
         text = SYSTEM.format(n=len(self.screen.monitors), layout=self.screen.layout_text())

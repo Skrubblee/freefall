@@ -6,6 +6,7 @@ pynput>=1.8
 sounddevice>=0.5
 numpy>=2
 faster-whisper>=1.2
+pycaw>=20240210       # ser om datorn spelar ljud (alltid-lyssna-läget)
 nvidia-cublas-cu12      # Whisper på grafikkortet
 nvidia-cudnn-cu12>=9,<10
 # Dexter (valfritt): pip install -e %USERPROFILE%\.fritt-fall\dexter\interfaces
