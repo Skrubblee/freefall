@@ -328,7 +328,7 @@ class Voice:
                 self._armed_until = time.time() + self.armed_seconds
                 self._ignored_hint_until = self._armed_until + 20
                 self.on_status("Ja? Jag lyssnar…", "listening", "Säg vad jag ska göra")
-        elif self._armed_from <= started < self._armed_until and text:
+        elif self._armed_from <= started < self._armed_until and text and not (self.always and self.gate):
             # Räknas från när du BÖRJADE prata, så långa kommandon inte klipps bort.
             print(f"[röst] Kommando ({ms:.0f} ms): {text!r}")
             self._armed_until = 0
