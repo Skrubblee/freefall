@@ -45,7 +45,7 @@ Med **Dexter** som snabba händer för musen:
 
 Innan den skickar, publicerar, raderar, köper eller ändrar inställningar visar den en nedräkning på 4 sekunder som du kan avbryta.
 
-Orben högst upp på skärmen visar läget: en levande, böljande bubbla i himmelsblått och vitt. Den är osynlig i vila och tonar fram när du pratar med den eller när den jobbar. Den växer med din röst när den lyssnar, snurrar snabbare när den tänker och får en röd ton vid fel eller stopp. `--utan-vakeord` stänger av "Hej Claude".
+Orben högst upp på skärmen visar läget: en levande, böljande bubbla i himmelsblått och vitt. Den är liten och genomskinlig i vila och lyser upp när du pratar med den eller när den jobbar. Den växer med din röst när den lyssnar, snurrar snabbare när den tänker och får en röd ton vid fel eller stopp. `--utan-vakeord` stänger av "Hej Claude".
 
 Fritt fall har en egen blå muspekare med en "Claude"-lapp. Din pekare står kvar där du har den; vid ett klick hoppar den dit i några hundradels sekunder och tillbaka. `--min-mus` ger det gamla beteendet.
 
