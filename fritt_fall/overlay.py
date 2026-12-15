@@ -68,6 +68,7 @@ class Overlay:
         self.cursor = AgentCursor(self.root)
         self._status_items: list[int] = []
         self._status_job = None
+        self._orb_job = None
         self._countdown: list[int] = []
         self.status("Fritt fall startar…", "idle")
         self.root.after(30, self._pump)
@@ -148,14 +149,16 @@ class Overlay:
         self.root.destroy()
 
     def _on_status(self, text: str | None, state: str, sub: str | None = None):
-        """Orben visar tillståndet; bubblan under den syns bara när något händer.
-        text=None byter bara orbens läge och låter bubblan stå kvar."""
+        """Orben visar tillståndet; bubblan under den syns bara en stund när något händer.
+        text=None byter bara orbens läge. Både orben och bubblan har egna timers som
+        alltid går ut, så inget kan fastna på skärmen."""
         self.orb.set_state(state)
+        # Orben: tillbaka till osynlig vila efter en stund (längre medan agenten jobbar).
+        if self._orb_job:
+            self.root.after_cancel(self._orb_job)
+        orb_delay = {"thinking": 60000, "acting": 60000, "listening": 9000}.get(state, 4000)
+        self._orb_job = None if state == "idle" else self.root.after(orb_delay, self._orb_rest)
         if text is None:
-            if state == "listening" and self._status_job:
-                # Lyssnar vidare: låt inte en gammal "vila"-timer släcka orben mitt i.
-                self.root.after_cancel(self._status_job)
-                self._status_job = None
             return
         if self._status_job:
             self.root.after_cancel(self._status_job)
@@ -165,21 +168,22 @@ class Overlay:
             # "Stoppad – du har kontrollen" blir rubrik + undertext.
             text, sub = text.split(" – ", 1)
             sub = sub[:1].upper() + sub[1:]
-        if text:
-            self.bubble.show(text, state, sub)
-        else:
+        if not text:
             self.bubble.hide()
-        # Vila igen efter en stund: orben tonar ned och bubblan försvinner.
-        if state in ("idle", "done", "error", "stopped", "hint"):
-            delay = 3500 if state in ("idle", "hint") else 5000
-            if state == "done" and len(text) > 60:
-                delay = 7000  # längre svar behöver lite mer tid att läsas
-            self._status_job = self.root.after(delay, self._rest)
+            return
+        self.bubble.show(text, state, sub)
+        # Bubblan: läs-tid efter längd; under ett pågående arbete står den tills nästa steg.
+        read = 2500 + 45 * len(text + (sub or ""))
+        delay = 30000 if state in ("thinking", "acting") else min(max(read, 3000), 9000)
+        self._status_job = self.root.after(delay, self._bubble_rest)
 
-    def _rest(self):
+    def _bubble_rest(self):
         self._status_job = None
-        self.orb.set_state("idle")
         self.bubble.hide()
+
+    def _orb_rest(self):
+        self._orb_job = None
+        self.orb.set_state("idle")
 
     def _on_set_screen(self, mon):
         self.screen = mon

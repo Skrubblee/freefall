@@ -1,6 +1,6 @@
 """Orben: en levande, böljande bubbla högst upp på skärmen med himmelsfärger som flyter runt inuti.
 
-- Vilar: liten och nästan genomskinlig, så den inte stör.
+- Vilar: osynlig. Den tonar fram när du pratar med den eller när den jobbar.
 - Allt i himmelstema: blått och vitt som flyter runt som moln.
 - Lyssnar: växer i takt med din röst. Tänker: snurrar snabbare.
 - Stoppad/fel: en svag röd ton.
@@ -153,6 +153,7 @@ class Orb:
         self._phase = 0.0
         self._last = time.time()
         self._surface = _LayeredSurface(SIZE, SIZE)
+        self._hidden = False
         self._t0 = time.time()
         self._tick()
 
@@ -175,10 +176,12 @@ class Orb:
         self._phase += dt * SPEED[self.state]
         a = self.audio if self.state == "listening" else 0.0
         self._audio_s += (a - self._audio_s) * (0.5 if a > self._audio_s else 0.15)
-        self._surface.push(self.hwnd, Image.fromarray(self._render(now - self._t0), "RGBA"),
-                           self.x, self.y)
-        fast = self.state != "idle" or abs(target - self.level) > 0.01
-        self.root.after(33 if fast else 200, self._tick)
+        hidden = self.state == "idle" and self.level < 0.01
+        if not (hidden and self._hidden):  # osynlig: rita bara en tom bild en gång
+            self._surface.push(self.hwnd, Image.fromarray(self._render(now - self._t0), "RGBA"),
+                               self.x, self.y)
+        self._hidden = hidden
+        self.root.after(200 if hidden else 33, self._tick)
 
     def close(self):
         self._surface.close()
@@ -218,7 +221,7 @@ class Orb:
         glow = np.exp(-np.clip(d - rr, 0, None) / (5 + 5 * lv)) * (0.28 + 0.32 * lv) * (1 - body)
         glow *= np.clip(1 - d / (SIZE / 2 - 2), 0, 1) ** 2  # tona ut innan fönsterkanten
 
-        opacity = 0.38 + 0.62 * lv
+        opacity = min(1.0, lv * 1.15)  # helt osynlig i vila
         a = (body + glow) * opacity
         rgb = (col * body[..., None] + glow_c * glow[..., None]) / np.maximum(body + glow, 1e-4)[..., None]
         out = np.empty((SIZE, SIZE, 4), np.uint8)
