@@ -78,6 +78,11 @@ def cursor_pos() -> tuple[int, int]:
     return pt.x, pt.y
 
 
+# Minsta tid mellan ett kortkommando och nästa tangent eller text.
+# shortcut: fast väntetid, testad mot en sida som är 150 ms sen per tangent; en ännu segare
+# sida kan behöva mer. Byt mot att vänta på fokusbyte (UI Automation) om det händer igen.
+SHORTCUT_SETTLE = 0.5
+
 MOUSE_ACTIONS = {"left_click", "right_click", "middle_click", "double_click", "triple_click",
                  "mouse_move", "left_click_drag", "scroll"}
 
@@ -106,6 +111,7 @@ class Executor:
         self.held_buttons: set = set()
         self.expected: tuple[int, int] | None = None
         self.last_action_time = 0.0
+        self.shortcut_at = 0.0  # när senaste kortkommandot (med Ctrl/Alt/Win) trycktes
 
     # ---- hjälpare ----
     def _check(self):
@@ -157,6 +163,13 @@ class Executor:
         finally:
             for k in reversed(pressed):
                 self._release(k)
+
+    def _after_shortcut(self):
+        """Chrome låter sidan svara på ett kortkommando först (Ctrl+L, Ctrl+T …) och flyttar fokus
+        efteråt. Skrivs text direkt efter hamnar den på sidan, t.ex. i ett Google-dokument."""
+        wait = SHORTCUT_SETTLE - (time.monotonic() - self.shortcut_at)
+        if wait > 0:
+            self._sleep(wait)
 
     def _with_modifiers(self, text: str | None, fn):
         self._with_keys(parse_combo(text) if text else [], fn)
@@ -319,6 +332,7 @@ class Executor:
             return "OK"
 
         if name == "type":
+            self._after_shortcut()
             text = inp.get("text", "")
             # Skriv i bitar så att nödstoppet hinner bita även på långa texter.
             for i in range(0, len(text), 40):
@@ -327,10 +341,13 @@ class Executor:
             return "OK"
 
         if name == "key":
+            self._after_shortcut()
             combo = parse_combo(inp["text"])
             for _ in range(int(inp.get("repeat", 1))):
                 self._check()
                 self._with_keys(combo, lambda: None)
+            if len(combo) > 1:
+                self.shortcut_at = time.monotonic()
             return "OK"
 
         if name == "hold_key":
