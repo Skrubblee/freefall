@@ -151,6 +151,7 @@ class Voice:
         self.model = None
         self.device = "?"
         self._ptt = False
+        self.paused = False
         self._ptt_chunks: list[np.ndarray] = []
         self._armed_until = 0.0
         self._armed_from = 0.0
@@ -218,12 +219,25 @@ class Voice:
             print('[lyssna] Alltid-läget är av. Säg "Hej Claude" först igen.')
             self.on_status("Bara med Hej Claude", "idle", "Alltid-läget är av")
 
+    def set_paused(self, on: bool):
+        """Pausa lyssnandet (väckningsord och alltid-läget). Höger Ctrl fungerar fortfarande."""
+        self.paused = on
+        self._segmenter.reset()
+        if on:
+            print("[röst] Mikrofonen är pausad. Håll in höger Ctrl för att prata ändå.")
+            self.on_status("Mikrofonen är pausad", "idle", "Håll in höger Ctrl för att prata")
+        else:
+            print("[röst] Lyssnar igen.")
+            self.on_status("Lyssnar igen", "listening" if self.always else "idle")
+
     @property
     def available(self) -> bool:
         return self.model is not None
 
     # ---- ljudström ----
     def _audio(self, indata, frames, t, status):
+        if self.paused and not self._ptt:
+            return  # mikrofonen är pausad (höger Ctrl fungerar ändå)
         block = indata[:, 0].copy()
         if self.on_level:  # låt orben följa rösten
             self.on_level(min(1.0, float(np.sqrt(np.mean(block * block))) / 0.06))
@@ -322,6 +336,7 @@ class Voice:
             return
 
         from .intent import is_noise
+        from .quick import match as quick_match
         if is_noise(text, DOMAIN_PROMPT):
             return  # utfyllnad, brus eller något Whisper hittade på
         woke, command = parse_wake(text)
@@ -342,6 +357,11 @@ class Voice:
             # Räknas från när du BÖRJADE prata, så långa kommandon inte klipps bort.
             print(f"[röst] Kommando ({ms:.0f} ms): {text!r}")
             self._armed_until = 0
+            self.on_text(text)
+        elif self.always and self.gate is not None and text and quick_match(text):
+            # "Pausa", "scrolla ner" … är alltid till Claude: hoppa över filtret (~0,7 s snabbare).
+            print(f"[lyssna] Snabbkommando ({ms:.0f} ms): {text!r}")
+            _beep(1200)
             self.on_text(text)
         elif self.always and self.gate is not None and text:
             yes, cmd, dt = self.gate.classify(text)

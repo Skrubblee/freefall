@@ -39,7 +39,7 @@ from .screen import ScreenStream
 logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)  # brus vid frånkoppling
 
 SERVER = "fritt_fall"
-TOOL_NAMES = ["act", "screenshot", "zoom", "annotate", "confirm_sensitive_action"]
+TOOL_NAMES = ["act", "screenshot", "zoom", "annotate", "confirm_sensitive_action", "remember", "forget"]
 
 SYSTEM = """Du är Fritt fall, en röst- och textstyrd agent som styr användarens Windows-dator i realtid med mus och tangentbord via verktygen från fritt_fall.
 
@@ -200,6 +200,7 @@ class SubscriptionAgent:
         self._events: queue.Queue | None = None  # händelser från Claude Code för pågående uppgift
         self._early: str | None = None
         self._reader: threading.Thread | None = None
+        self.notes: list[str] = []  # sådant Fritt fall gjort själv (snabbkommandon) sedan sist
 
         self.port = free_port()
         self.path = f"/{secrets.token_urlsafe(24)}/mcp"
@@ -306,6 +307,10 @@ class SubscriptionAgent:
 
     def _task_message(self, text: str) -> str:
         notes = [f"Aktiv skärm just nu: {self.screen.describe()}."]
+        if self.notes:
+            notes.append("Sedan förra kommandot har Fritt fall själv (utan dig): "
+                         + ", ".join(self.notes) + ".")
+            self.notes = []
         if self.dexter is not None:
             notes.append("Dexter (pointer): " + ("redo." if self.dexter.ready else
                                                   "inte redo än, använd x och y."))
@@ -469,6 +474,25 @@ class SubscriptionAgent:
                 return "Användaren avbröt inte. Fortsätt med åtgärden." + me._said()
             return await anyio.to_thread.run_sync(run)
 
+        @mcp.tool()
+        async def remember(fakta: Annotated[str, Field(description=(
+                "En kort mening om användaren att komma ihåg till nästa gång, "
+                "t.ex. 'Användaren vill ha YouTube på 1,5x hastighet'"))]) -> str:
+            """Spara något användaren bett dig komma ihåg (lokalt, mellan gångerna)."""
+            from .memory import remember as save
+            result = save(fakta)
+            print(f"[minne] {fakta} → {result}")
+            return result
+
+        @mcp.tool()
+        async def forget(vad: Annotated[str, Field(description=(
+                "Ord som finns i det som ska glömmas, eller 'allt'"))]) -> str:
+            """Ta bort något ur minnet när användaren ber dig glömma det."""
+            from .memory import forget as drop
+            result = drop(vad)
+            print(f"[minne] glöm {vad!r} → {result}")
+            return result
+
     # ---- en uppgift = ett claude -p-anrop ----
     def run_task(self, text: str):
         if not self.account:
@@ -585,7 +609,8 @@ class SubscriptionAgent:
         if self.dexter is not None:
             from .dexter import PROMPT
             text += "\n" + PROMPT
-        return text
+        from .memory import prompt_section
+        return text + "\n" + prompt_section()
 
     def _kill_on_stop(self, proc: subprocess.Popen, done: threading.Event):
         """Stoppas uppgiften dödas processen direkt (den startas om i bakgrunden efteråt)."""

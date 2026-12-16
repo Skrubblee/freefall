@@ -40,6 +40,10 @@ Med **Dexter** som snabba händer för musen:
 | **Rör musen** | Du tar över, agenten stannar |
 | **Esc två gånger** snabbt | Nödstopp |
 | `alltid` | Slår på/av alltid-lyssna-läget |
+| Säg **"pausa"**, **"scrolla ner"**, **"helskärm"**, **"stäng fliken"** … | Snabbkommando: görs direkt utan Claude (se nedan) |
+| Säg **"Kom ihåg att …"** / **"Glöm …"** | Minne som finns kvar nästa gång |
+| Högerklicka på **ikonen vid klockan** | Pausa mikrofonen, alltid lyssna, ny konversation, öppna minnet, starta med Windows, avsluta |
+| `minne` | Visar vad den kommer ihåg |
 | `ny` | Glömmer tidigare sammanhang |
 | `avsluta` | Stänger |
 
@@ -52,6 +56,18 @@ Fritt fall har en egen blå muspekare med en "Claude"-lapp. Din pekare står kva
 ### Alltid lyssna
 
 Allt du säger skrivs ut lokalt av Whisper. Utfyllnad ("mm", "ja") och sådant Whisper hittar på i tystnad slängs direkt. Resten läses av ett snabbt filter, Claude Haiku via samma prenumeration (cirka 0,7 s), som får se vad som sades nyss, vilket fönster som är aktivt och om datorn spelar ljud just nu. Den avgör om det var till Claude. Är den osäker gör den ingenting. "Hej Claude" fungerar som vanligt och går förbi filtret.
+
+### Snabbkommandon
+
+Korta, vanliga kommandon görs direkt utan att fråga Claude: pausa, spela, helskärm, lämna helskärm, stäng fliken, ny flik, gå tillbaka och scrolla upp eller ner (lite eller mycket). Scrollning görs med musen mitt i det aktiva fönstret, på vilken skärm som helst. Klick på knappar görs av Dexter, så de kräver `--dexter` och att fönstret ligger på huvudskärmen. Bara hela, korta meningar räknas: "pausa videon" är ett snabbkommando, men "pausa videon och skicka länken till Anna" går till Claude. Missar Dexter tar Claude över. I alltid-lyssna-läget hoppar snabbkommandon över filtret. Nästa gång du pratar med Claude får den veta vad som gjorts.
+
+### Minne
+
+Säg "Kom ihåg att jag vill ha YouTube på 1,5x hastighet" så sparas det i `%USERPROFILE%\.fritt-fall\minne.md`, en sak per rad. Claude läser filen varje gång den startar. Säg "Glöm det om YouTube" eller "glöm allt" för att ta bort. Du kan också öppna filen från ikonen och ändra den själv. Lösenord, koder, kortnummer och personnummer sparas aldrig, och Claude sparar bara det du själv ber om, aldrig sådant som står på skärmen.
+
+### Ikon och autostart
+
+Ikonen vid klockan är en liten himmelsbubbla (grå när mikrofonen är pausad). Med **Starta med Windows** startar Fritt fall när du loggar in, med samma inställningar som du startade det med, men utan konsolfönster. Utskrifterna hamnar då i `%USERPROFILE%\.fritt-fall\fritt-fall.log`, och du avslutar från ikonen. `--utan-ikon` stänger av ikonen.
 
 ## Dexter (lokal musmodell)
 
@@ -70,10 +86,13 @@ Med `--dexter` startar Fritt fall [Dexter-1 0.8B](https://huggingface.co/Steelma
 - `overlay.py`: statusbubbla, markeringar och nedräkning. Den går att klicka igenom och döljs från skärmbilderna.
 - `bubble.py`, `cursor.py`: den lilla statusbubblan under orben och Fritt falls egen muspekare.
 - `intent.py`: filtret i alltid-lyssna-läget.
+- `quick.py`: snabbkommandon som görs utan Claude.
+- `memory.py`: minnet mellan gångerna.
+- `tray.py`: ikonen vid klockan och starten med Windows.
 - `voice.py`: väckningsordet "Hej Claude" och tryck-för-att-prata, med faster-whisper på grafikkortet (CUDA-biblioteken kommer från pip-paketen `nvidia-cublas-cu12` och `nvidia-cudnn-cu12`).
 - `orb.py`: den glödande orben, ett eget lager-fönster med genomskinlighet per pixel.
 - `dexter.py`: Windows-klient för Dexter. Den återanvänder Steelman Labs sessionslogik och lägger till Windows-mus och skärmbilder.
-- `subscription.py`: prenumerationsläget. En lokal MCP-server ger Claude Code verktygen `act`, `screenshot`, `zoom`, `annotate` och `confirm_sensitive_action`. Claude Codes egna verktyg (Bash, filer, webb) är avstängda.
+- `subscription.py`: prenumerationsläget. En lokal MCP-server ger Claude Code verktygen `act`, `screenshot`, `zoom`, `annotate`, `confirm_sensitive_action`, `remember` och `forget`. Claude Codes egna verktyg (Bash, filer, webb) är avstängda.
 - `agent.py`: API-läget. Kör åtgärder medan svaret strömmar, skickar en färsk bild efter varje tur och använder promptcache och valfritt snabbläge.
 
 ## Bra att veta

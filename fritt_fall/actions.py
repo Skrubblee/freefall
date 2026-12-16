@@ -129,6 +129,8 @@ class Executor:
         self.expected = cursor_pos()
 
     def _point(self, inp: dict) -> tuple[int, int] | None:
+        if inp.get("screen_xy"):  # redan i skärmens pixlar (snabbkommandon)
+            return int(inp["screen_xy"][0]), int(inp["screen_xy"][1])
         c = inp.get("coordinate")
         if c is None:
             return None

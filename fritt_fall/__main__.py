@@ -10,7 +10,11 @@ Styrning:
   Rör musen                        → du tar över, agenten stannar
   Esc två gånger snabbt            → nödstopp
   "alltid" i konsolen              → slå på/av alltid-lyssna-läget
+  "Pausa", "scrolla ner", "helskärm" → snabbkommandon: görs direkt, utan att fråga Claude
+  "Kom ihåg att …" / "Glöm …"      → minne som sparas mellan gångerna (~/.fritt-fall/minne.md)
+  Ikonen vid klockan               → pausa mikrofonen, alltid lyssna, minnet, starta med Windows
   "ny" i konsolen                  → glöm tidigare sammanhang
+  "minne" i konsolen               → visa vad den kommer ihåg
   "avsluta" i konsolen             → stäng programmet
 """
 
@@ -20,6 +24,7 @@ import argparse
 import math
 import queue
 import re
+import sys
 import threading
 import time
 
@@ -66,7 +71,14 @@ def main():
                     help="lyssna hela tiden utan \"Hej Claude\"; reagerar bara när du pratar med den")
     ap.add_argument("--min-mus", action="store_true",
                     help="flytta din vanliga muspekare som förut i stället för Fritt falls egen pekare")
+    ap.add_argument("--bakgrund", action="store_true",
+                    help="utan konsol (används av autostarten); utskrifter går till ~/.fritt-fall/fritt-fall.log")
+    ap.add_argument("--utan-ikon", action="store_true", help="ingen ikon i aktivitetsfältet")
     args = ap.parse_args()
+    if args.bakgrund or sys.stdout is None or sys.stdin is None:
+        from .tray import log_to_file
+        log_to_file()
+        args.bakgrund = True
 
     if args.logga_in:
         from .subscription import DEFAULT_CONFIG_DIR, find_claude, login
@@ -79,6 +91,7 @@ def main():
     from .overlay import Overlay
 
     stop_event = threading.Event()
+    dexter = None
     screen = ScreenStream(fps=30 if args.dexter else args.fps).start()
     bx0, by0, bx1, by1 = screen.bounds  # overlayn täcker alla skärmar, orben sitter på huvudskärmen
     overlay = Overlay(bx0, by0, bx1 - bx0, by1 - by0, primary=screen.primary)
@@ -92,7 +105,6 @@ def main():
     else:
         from .subscription import SubscriptionAgent
         args.modell = args.modell or "opus"
-        dexter = None
         if args.dexter:
             from .dexter import DexterHands
             dexter = DexterHands(screen, executor, stop_event)
@@ -100,6 +112,8 @@ def main():
         agent = SubscriptionAgent(screen, executor, overlay, stop_event, model=args.modell,
                                   claude_path=args.claude, dexter=dexter, effort=args.effort)
     commands: queue.Queue[str] = queue.Queue()
+    from .quick import QuickRunner
+    quick = QuickRunner(screen, executor, overlay, stop_event, dexter=dexter)
 
     print(f"{len(screen.monitors)} skärm(ar): {screen.layout_text()}. Börjar på {screen.active.label(len(screen.monitors))}.")
     if args.motor == "api":
@@ -114,7 +128,7 @@ def main():
             print("Fritt fall är inte inloggat än. Avsluta och kör:  python -m fritt_fall --logga-in")
 
     def stop(reason: str):
-        if agent.running and not stop_event.is_set():
+        if (agent.running or quick.running) and not stop_event.is_set():
             print(f"[fritt fall] {reason}")
             stop_event.set()
 
@@ -147,7 +161,10 @@ def main():
             if text is None:
                 return
             print(f"[du] {text}")
-            agent.run_task(text)
+            if quick.run(text):  # enkla kommandon görs direkt, utan Claude
+                getattr(agent, "notes", []).extend(quick.take_notes())
+            else:
+                agent.run_task(text)
             while not agent.pending.empty():  # sådant som sades precis när den blev klar
                 said = agent.pending.get_nowait()
                 if not stop_event.is_set():  # efter ett stopp ska gamla rättelser inte köras
@@ -229,6 +246,12 @@ def main():
                 if voice:
                     voice.set_always(not voice.always)
                 continue
+            if low == "minne":
+                from .memory import MEMORY_FILE, load
+                items = load()
+                print(f"[minne] {MEMORY_FILE}:" + "".join(f"\n  - {x}" for x in items)
+                      if items else "[minne] Tomt. Säg \"Kom ihåg att …\" så sparar den det.")
+                continue
             if low == "ny":
                 agent.reset()
                 print("[fritt fall] Sammanhanget är rensat.")
@@ -237,12 +260,29 @@ def main():
         stop_event.set()
         overlay.quit()
 
-    threading.Thread(target=console, name="console", daemon=True).start()
+    if not args.bakgrund:
+        threading.Thread(target=console, name="console", daemon=True).start()
+
+    # ---- ikon i aktivitetsfältet ----
+    tray = None
+    if not args.utan_ikon:
+        def quit_all():
+            stop_event.set()
+            overlay.quit()
+        try:
+            from .tray import Tray
+            tray = Tray(voice, agent, quit_all, sys.argv[1:])
+            tray.start()
+        except Exception as e:
+            print(f"[fritt fall] Ingen ikon i aktivitetsfältet ({e}).")
+            tray = None
 
     try:
         overlay.run()  # tkinter måste köras i huvudtråden
     except KeyboardInterrupt:  # Ctrl+C i konsolen: avsluta tyst
         pass
+    if tray:
+        tray.stop()
     screen.stop()
     if getattr(agent, "dexter", None):
         agent.dexter.stop()
