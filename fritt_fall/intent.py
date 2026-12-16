@@ -48,7 +48,8 @@ FILLERS = {"mm", "mhm", "mmm", "ja", "jaa", "nej", "nä", "okej", "ok", "aha", "
 # Sådant Whisper hittar på i tystnad eller brus (vanligt på svenska).
 HALLUCINATIONS = re.compile(
     r"textning\.nu|tack för att (du|ni) (tittade|lyssnade|tittat)|undertext(er|ning)|amara\.org|"
-    r"svensktextning|prenumerera på kanalen|^\W*(musik|music|applåder)\W*$|^[\W♪]*$",
+    r"svensktextning|prenumerera på kanalen|^\W*(musik|music|applåder)\W*$|^[\W♪]*$|"
+    r"tack till .{0,60}(hjälpte|hjälp) (till )?med (videon|filmen|klippet|textningen)",
     re.IGNORECASE)
 
 

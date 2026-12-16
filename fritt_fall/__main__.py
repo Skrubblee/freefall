@@ -239,7 +239,10 @@ def main():
 
     threading.Thread(target=console, name="console", daemon=True).start()
 
-    overlay.run()  # tkinter måste köras i huvudtråden
+    try:
+        overlay.run()  # tkinter måste köras i huvudtråden
+    except KeyboardInterrupt:  # Ctrl+C i konsolen: avsluta tyst
+        pass
     screen.stop()
     if getattr(agent, "dexter", None):
         agent.dexter.stop()

@@ -8,7 +8,6 @@ Precis vid ett klick hoppar den riktiga pekaren dit, klickar och hoppar tillbaka
 
 from __future__ import annotations
 
-import math
 import time
 import tkinter as tk
 

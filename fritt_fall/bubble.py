@@ -8,7 +8,6 @@ precis som orben. Den går att klicka igenom och syns inte i skärmbilderna.
 from __future__ import annotations
 
 import math
-import time
 import tkinter as tk
 
 import numpy as np

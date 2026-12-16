@@ -494,14 +494,17 @@ class SubscriptionAgent:
             self._events, self._early = events, None
 
             def reader():
-                for line in proc.stdout:
-                    try:
-                        ev = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    events.put(ev)
-                    if ev.get("type") == "result":
-                        return  # processen lever vidare och väntar på nästa kommando
+                try:
+                    for line in proc.stdout:
+                        try:
+                            ev = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        events.put(ev)
+                        if ev.get("type") == "result":
+                            return  # processen lever vidare och väntar på nästa kommando
+                except (ValueError, OSError):
+                    pass  # strömmen stängdes under läsningen (omstart, "ny" eller avslut)
                 events.put(None)  # processen dog
 
             self._reader = threading.Thread(target=reader, name="claude-läsare", daemon=True)

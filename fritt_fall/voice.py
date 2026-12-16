@@ -36,6 +36,8 @@ def _add_cuda_dll_dirs() -> None:
 
 
 _add_cuda_dll_dirs()
+# Windows utan utvecklarläge saknar symlänkar; cachen fungerar ändå, så varningen är bara brus.
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 import numpy as np  # noqa: E402
 import sounddevice as sd  # noqa: E402
@@ -55,14 +57,20 @@ DOMAIN_PROMPT = ("Spola tillbaka, spola fram, pausa, fullscreen, helskärm, YouT
                  "scrolla, stäng fliken, ny flik, sök på, klicka, stopp, avbryt.")
 
 
+# Ord som får stå före väckningsordet ("eh, hej Claude", "okej hej Claude").
+WAKE_PREFIX_OK = {"eh", "öh", "äh", "ehm", "hm", "hmm", "okej", "ok", "och", "men", "så", "ja",
+                  "nej", "alltså", "du"}
+
+
 def parse_wake(text: str) -> tuple[bool, str]:
     """Returnerar (väckt, kommandot efter väckningsordet)."""
     m = WAKE_RE.search(text.strip())
-    # Bara i början, efter högst ett par korta utfyllnadsord ("eh", "okej", "och"):
-    # "…säger hej Claude eller det" mitt i en mening är inget kommando.
-    if m and m.start() > 12:
-        return False, ""
     if not m:
+        return False, ""
+    # Bara i början, efter högst ett par korta utfyllnadsord ("eh", "okej", "och"):
+    # "Jag sa hej Claude till honom" mitt i en mening är inget kommando.
+    before = re.findall(r"\w+", text.strip()[:m.start()].lower())
+    if len(before) > 2 or any(w not in WAKE_PREFIX_OK for w in before):
         return False, ""
     return True, text.strip()[m.end():].strip(" ,.!?")
 
@@ -193,14 +201,14 @@ class Voice:
 
     # ---- alltid lyssna ----
     def set_always(self, on: bool):
+        if on and not self.wake_word:  # före filtret, så ingen Haiku-process startas i onödan
+            print("[lyssna] Alltid-läget behöver mikrofonen (starta utan --utan-vakeord).")
+            return
         if on and self.gate is None:
             if self.gate_factory is None:
                 print("[lyssna] Alltid-läget går inte att slå på här.")
                 return
             self.gate = self.gate_factory()
-        if on and not self.wake_word:
-            print("[lyssna] Alltid-läget behöver mikrofonen (starta utan --utan-vakeord).")
-            return
         self.always = on
         if on:
             print("[lyssna] Lyssnar alltid: prata som vanligt, jag reagerar bara när du pratar med mig. "
@@ -270,7 +278,9 @@ class Voice:
             # Nollställ inte fönstret: ett kommando som började i tid får bli klart.
             if self._armed_until == until and not self._ptt and not self._segmenter.buf:
                 self.on_status("", "idle")
-        threading.Timer(seconds + 1.0, expire).start()
+        timer = threading.Timer(seconds + 1.0, expire)
+        timer.daemon = True  # får inte hålla kvar programmet efter "avsluta"
+        timer.start()
 
     # ---- tolkning ----
     def _transcribe(self, audio: np.ndarray, wake: bool) -> str:
