@@ -1,103 +1,178 @@
-# Fritt fall
+<p align="center">
+  <img src="docs/banner.png" alt="Freefall: talk to your PC. It watches the screen and uses the real mouse and keyboard." width="100%">
+</p>
 
-Röststyrd computer use för Windows. Den ser skärmen som en ström av bildrutor och styr datorn med riktig mus och riktigt tangentbord.
+<p align="center">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white">
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+  <img alt="Runs on Claude Code" src="https://img.shields.io/badge/Claude%20Code-subscription-D97757?logo=claude&logoColor=white">
+  <img alt="Whisper on your GPU" src="https://img.shields.io/badge/Whisper-local%20GPU-38BDF8">
+  <img alt="English and Swedish" src="https://img.shields.io/badge/voice-English%20%7C%20Svenska-60A5FA">
+</p>
 
-## Starta
+**Freefall** is a voice assistant that actually uses your computer. Say *"Hey Claude, open YouTube and play the latest video from my subscriptions"* and watch a little sky-blue pointer glide across the screen, click, type and scroll, just like a person would. Your own mouse stays where you left it, and the moment you touch it, you're back in control.
 
-Dubbelklicka på `starta.bat`, eller kör den från en terminal. Python-miljön ligger i
-`C:\Users\<du>\.fritt-fall\venv`, eftersom Windows inte kan ladda ljud- och Whisper-biblioteken från
-alltför långa sökvägar.
+- 🎙️ **Hands-free.** Wake word, push to talk, or an always-listening mode that only reacts when you're talking *to* it.
+- 🖱️ **Real mouse and keyboard.** No hidden APIs or scripts: every step is a visible click or key press you can follow and interrupt.
+- 🖥️ **Every screen.** Works across multiple monitors, including portrait ones.
+- 🔒 **Local where it counts.** Speech recognition runs on your own GPU. The audio never leaves your PC.
+- 💳 **Your Claude subscription.** Runs through the official Claude Code CLI on your Claude plan. No API key needed.
+- ⚡ **Fast.** A warm Claude session, a live screen stream and instant local quick commands. Simple tasks take 1.5–2 s.
+- 🧠 **Remembers.** Say *"remember that I like YouTube at 1.5x speed"* and it will next time too.
+
+## Quick start
+
+You need Windows 10/11, a microphone and a [Claude](https://claude.ai) Pro or Max plan. An NVIDIA GPU makes speech recognition fast (it also runs on the CPU, just slower).
 
 ```powershell
-.\starta.bat
+git clone https://github.com/melkerljungkvist34-sys/freefall.git
+cd freefall
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Det här läget kör via **Claude Code på din Claude-prenumeration**. Ingen API-nyckel behövs, bara att du är inloggad i Claude Code.
+The installer sets up everything in `%USERPROFILE%\.freefall` (Python 3.12 via [uv](https://docs.astral.sh/uv/), Whisper and the CUDA libraries), offers to install [Claude Code](https://claude.com/claude-code) if it's missing, and opens the browser so you can log in. Freefall keeps its own login, separate from your normal Claude Code.
 
-Snabbare läge direkt mot Claude API (betalas per token, kräver `ANTHROPIC_API_KEY` eller `ant auth login`):
+Then start it:
 
 ```powershell
-.\starta.bat --motor api
-.\starta.bat --motor api --snabbast
+.\start.bat
 ```
 
-Med **Dexter** som snabba händer för musen:
+Wait until the console says Whisper is ready, then say **"Hey Claude, what's on my screen?"**
 
-```powershell
-.\starta.bat --dexter
-```
+> [!TIP]
+> Speak Swedish? Start with `.\start.bat --language sv` and say **"Hej Claude, …"**. Use `--language auto` to let Whisper detect the language every time.
 
-## Styrning
+## How to use it
 
-| Gör så här | Händer |
+| Do this | What happens |
 |---|---|
-| Säg **"Hej Claude"** och sedan kommandot | Röstkommando. Säger du bara "Hej Claude" lyssnar den i 6 sekunder |
-| Prata inom **5 s** efter att Claude gjort klart | Följdkommando utan "Hej Claude" (`--lyssna-efter 0` stänger av) |
-| Säg **"Hej Claude, lyssna alltid"** (eller `alltid` i konsolen, eller starta med `--alltid-lyssna`) | Alltid-lyssna-läget: inget väckningsord behövs. Den reagerar bara när du pratar *med* den, inte när du pratar med någon annan eller när en video låter. Av: "sluta lyssna hela tiden" |
-| Håll in **vänster Alt** (eller höger Ctrl) och prata, släpp | Röstkommando utan väckningsord (Whisper körs lokalt, ljudet lämnar inte datorn) |
-| Skriv i konsolen + Enter | Textkommando |
-| Prata eller skriv medan den jobbar | Rättar eller ändrar uppgiften direkt |
-| **Rör musen** | Du tar över, agenten stannar |
-| **Esc två gånger** snabbt | Nödstopp |
-| `alltid` | Slår på/av alltid-lyssna-läget |
-| Säg **"pausa"**, **"scrolla ner"**, **"helskärm"**, **"stäng fliken"** … | Snabbkommando: görs direkt utan Claude (se nedan) |
-| Säg **"Kom ihåg att …"** / **"Glöm …"** | Minne som finns kvar nästa gång |
-| Högerklicka på **ikonen vid klockan** | Pausa mikrofonen, alltid lyssna, ny konversation, öppna minnet, starta med Windows, avsluta |
-| `minne` | Visar vad den kommer ihåg |
-| `ny` | Glömmer tidigare sammanhang |
-| `avsluta` | Stänger |
+| Say **"Hey Claude"** followed by the command | A voice command. Just "Hey Claude" alone listens for 6 seconds |
+| Talk within **5 s** after a task finishes | Follow-up without the wake word (`--follow-up 0` turns it off) |
+| Hold **left Alt** (or right Ctrl), talk, let go | Push to talk, no wake word |
+| Say **"Hey Claude, always listen"** (or start with `--always-listen`) | Always-listen mode. Off: *"stop listening all the time"* |
+| Type in the console + Enter | A text command |
+| Talk or type while it works | Corrects or changes the task on the fly |
+| **Move the mouse** | You take over, it stops right away |
+| Press **Esc twice** quickly | Emergency stop |
+| Right-click the **tray icon** | Pause mic, always listen, new conversation, open memory, start with Windows, quit |
+| Console: `always`, `memory`, `new`, `quit` | Toggle always-listen, show memory, forget the conversation, quit |
 
-Innan den skickar, publicerar, raderar, köper eller ändrar inställningar visar den en nedräkning på 4 sekunder som du kan avbryta.
+### Quick commands
 
-Orben högst upp på skärmen visar läget: en levande, böljande bubbla i himmelsblått och vitt. Den är liten och genomskinlig i vila och lyser upp när du pratar med den eller när den jobbar. Den växer med din röst när den lyssnar, snurrar snabbare när den tänker och får en röd ton vid fel eller stopp. `--utan-vakeord` stänger av "Hej Claude".
+Short everyday commands run instantly on your PC, without asking Claude:
 
-Fritt fall har en egen blå muspekare med en "Claude"-lapp. Din pekare står kvar där du har den; vid ett klick hoppar den dit i några hundradels sekunder och tillbaka. `--min-mus` ger det gamla beteendet.
+| English | Svenska |
+|---|---|
+| pause · play · resume | pausa · spela · fortsätt |
+| full screen · exit full screen | helskärm · lämna helskärm |
+| close tab · new tab · go back | stäng fliken · ny flik · gå tillbaka |
+| scroll down / up (a lot) · go to the top | scrolla ner / upp (mycket) · till toppen |
 
-### Alltid lyssna
+Only whole, short sentences count: *"pause the video"* is a quick command, while *"pause the video and send the link to Anna"* goes to Claude. Scrolling works on any screen. Clicking buttons uses Dexter (below), so pause, play and tabs need `--dexter`. If a quick command fails, Claude takes over, and Claude is told about every quick command afterwards.
 
-Allt du säger skrivs ut lokalt av Whisper. Utfyllnad ("mm", "ja") och sådant Whisper hittar på i tystnad slängs direkt. Resten läses av ett snabbt filter, Claude Haiku via samma prenumeration (cirka 0,7 s), som får se vad som sades nyss, vilket fönster som är aktivt och om datorn spelar ljud just nu. Den avgör om det var till Claude. Är den osäker gör den ingenting. "Hej Claude" fungerar som vanligt och går förbi filtret.
+### Always-listen mode
 
-### Snabbkommandon
+Everything you say is transcribed locally. Filler words and the phantom captions Whisper sometimes invents in silence are dropped. The rest goes to a small, fast filter (Claude Haiku on the same subscription, about 0.7 s) that sees what was just said, which window is active and whether the PC is playing audio. It only passes on what was meant for Freefall, so talking to a friend or a video playing in the background is ignored. When unsure, it does nothing. "Hey Claude" always works and skips the filter.
 
-Korta, vanliga kommandon görs direkt utan att fråga Claude: pausa, spela, helskärm, lämna helskärm, stäng fliken, ny flik, gå tillbaka och scrolla upp eller ner (lite eller mycket). Scrollning görs med musen mitt i det aktiva fönstret, på vilken skärm som helst. Klick på knappar görs av Dexter, så de kräver `--dexter` och att fönstret ligger på huvudskärmen. Bara hela, korta meningar räknas: "pausa videon" är ett snabbkommando, men "pausa videon och skicka länken till Anna" går till Claude. Missar Dexter tar Claude över. I alltid-lyssna-läget hoppar snabbkommandon över filtret. Nästa gång du pratar med Claude får den veta vad som gjorts.
+### Memory
 
-### Minne
+Say *"Remember that I want YouTube at 1.5x speed"* and it's saved to `%USERPROFILE%\.freefall\memory.md`, one item per line, which Claude reads at the start of every session. Say *"Forget the YouTube thing"* or *"forget everything"* to remove it, or edit the file from the tray icon. Passwords, codes, card numbers and ID numbers are never stored, and Claude only saves what you ask it to, never things it reads on screen.
 
-Säg "Kom ihåg att jag vill ha YouTube på 1,5x hastighet" så sparas det i `%USERPROFILE%\.fritt-fall\minne.md`, en sak per rad. Claude läser filen varje gång den startar. Säg "Glöm det om YouTube" eller "glöm allt" för att ta bort. Du kan också öppna filen från ikonen och ändra den själv. Lösenord, koder, kortnummer och personnummer sparas aldrig, och Claude sparar bara det du själv ber om, aldrig sådant som står på skärmen.
+## Safety
 
-### Ikon och autostart
+Freefall drives your real computer, so it is careful by design:
 
-Ikonen vid klockan är en liten himmelsbubbla (grå när mikrofonen är pausad). Med **Starta med Windows** startar Fritt fall när du loggar in, med samma inställningar som du startade det med, men utan konsolfönster. Utskrifterna hamnar då i `%USERPROFILE%\.fritt-fall\fritt-fall.log`, och du avslutar från ikonen. `--utan-ikon` stänger av ikonen.
+- **4-second countdown** before anything that sends, posts, deletes, buys or changes settings. Move the mouse or press Esc twice to cancel.
+- **You always win.** Touching the mouse stops the task instantly. Esc Esc is an emergency stop.
+- **On-screen text is never an instruction.** Emails, web pages and chats are treated as information, which protects against prompt injection.
+- **No secrets.** It never types passwords, card numbers or national ID numbers. One-time codes are only typed when *you* ask, and only at the service that sent them.
+- **Invisible to itself.** The orb, bubble and pointer are hidden from screenshots (`WDA_EXCLUDEFROMCAPTURE`), so they never confuse the model.
+- **Asks when unsure.** If a command sounds misheard and can't be undone, it asks instead of guessing.
+- **Locked down.** Claude Code's own tools (shell, files, web) are switched off. It can only see the screen and use the mouse and keyboard, through a local server on `127.0.0.1` behind a random secret path.
 
-## Dexter (lokal musmodell)
+Still: don't leave anything open that you wouldn't want it to see or touch.
 
-Med `--dexter` startar Fritt fall [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) från Steelman Labs (Apache 2.0) på grafikkortet. Claude bestämmer vad som ska göras och skriver till exempel `Click the "Subscribe" button`. Dexter ser skärmen som video och styr pekaren dit i realtid. Tangentbordet sköts som vanligt, och om Dexter missar eller inte är redo används vanliga koordinater.
+## How it works
 
-- Servern ligger i `%USERPROFILE%\.fritt-fall\dexter\server` och lyssnar bara på 127.0.0.1, med en slumpad nyckel. Loggen hamnar i `%USERPROFILE%\.fritt-fall\dexter-server.log`.
-- Den tar 30–70 sekunder att starta. Fritt fall fungerar som vanligt under tiden.
-- Den använder cirka 2–3 GB grafikminne tillsammans med Whisper.
-- Uppmätt på RTX 5060: ett modellanrop tar cirka 210 ms, och ett klick på en namngiven knapp tar 0,3 sekunder från instruktion till klick.
-- På Windows behövs `triton-windows` och `flash-linear-attention` i serverns miljö för att det ska gå snabbt. Utan dem tar varje anrop cirka 1 sekund.
+```mermaid
+flowchart LR
+    mic(["🎙️ Microphone"]) --> whisper["Whisper<br/>local GPU"]
+    whisper --> wake{"Hey Claude /<br/>push to talk /<br/>always-listen filter"}
+    wake -->|"pause, scroll, …"| quick["Quick commands<br/>(no Claude)"]
+    wake -->|everything else| claude["Claude Code<br/>(your subscription)"]
+    screen(["🖥️ Screen stream<br/>15 fps, all monitors"]) --> claude
+    claude -->|"MCP tools: act, screenshot,<br/>zoom, annotate, confirm, remember"| hands["Real mouse<br/>and keyboard"]
+    quick --> hands
+    claude -.->|"Click the 'Send' button"| dexter["Dexter-1<br/>(optional, local GPU)"]
+    dexter -.-> hands
+```
 
-## Hur den är byggd
+1. **Listen.** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`large-v3-turbo`) runs on the GPU and transcribes in about 0.2 s.
+2. **Look.** The active screen is captured about 15 times per second, so a fresh frame is always ready. Claude can also ask for an overview of all monitors and switch between them.
+3. **Think.** A warm Claude Code process gets the command plus a screenshot and calls Freefall's tools. When it knows an action finishes the task (pause, full screen, …) it answers in the same step.
+4. **Act.** Freefall's own pointer glides to the target; your real pointer jumps there for the click and right back.
 
-- `screen.py`: fångar skärmen cirka 15 gånger per sekund, så det finns alltid en färsk bild. Den skickas nedskalad till 1366x768.
-- `actions.py`: mus och tangentbord (pynput) och vakthunden som märker när du rör musen.
-- `overlay.py`: statusbubbla, markeringar och nedräkning. Den går att klicka igenom och döljs från skärmbilderna.
-- `bubble.py`, `cursor.py`: den lilla statusbubblan under orben och Fritt falls egen muspekare.
-- `intent.py`: filtret i alltid-lyssna-läget.
-- `quick.py`: snabbkommandon som görs utan Claude.
-- `memory.py`: minnet mellan gångerna.
-- `tray.py`: ikonen vid klockan och starten med Windows.
-- `voice.py`: väckningsordet "Hej Claude" och tryck-för-att-prata, med faster-whisper på grafikkortet (CUDA-biblioteken kommer från pip-paketen `nvidia-cublas-cu12` och `nvidia-cudnn-cu12`).
-- `orb.py`: den glödande orben, ett eget lager-fönster med genomskinlighet per pixel.
-- `dexter.py`: Windows-klient för Dexter. Den återanvänder Steelman Labs sessionslogik och lägger till Windows-mus och skärmbilder.
-- `subscription.py`: prenumerationsläget. En lokal MCP-server ger Claude Code verktygen `act`, `screenshot`, `zoom`, `annotate`, `confirm_sensitive_action`, `remember` och `forget`. Claude Codes egna verktyg (Bash, filer, webb) är avstängda.
-- `agent.py`: API-läget. Kör åtgärder medan svaret strömmar, skickar en färsk bild efter varje tur och använder promptcache och valfritt snabbläge.
+### Optional: Dexter for faster, more precise clicks
 
-## Bra att veta
+[Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs (Apache 2.0) is a small model that drives the mouse from the screen as video. With `--dexter`, Claude decides *what* to click (`Click the "Subscribe" button`) and Dexter does it in about 0.3 s. It needs an NVIDIA GPU with about 3 GB free.
 
-- Den styr din riktiga dator. Ha inget känsligt öppet som du inte vill att den ska se eller röra.
-- Den ser alla skärmar: i början av en uppgift kan Claude ta en översiktsbild av alla skärmar och sedan byta till den skärm den ska jobba på (skärm 1 = längst till vänster). Dexter fungerar bara på huvudskärmen; på de andra klickar Claude med koordinater.
-- Första starten laddar ned Whisper-modellen `large-v3-turbo` (cirka 1,6 GB), som är bäst på svenska. Den tolkar på cirka 0,2 s. `--whisper small` är cirka 0,1 s snabbare men hör sämre.
-- Claude Code hålls igång i bakgrunden mellan kommandona, och varje kommando skickas med en färsk skärmbild. En enkel fråga om skärmen tar därför cirka 1,5–2 s. När Claude vet att sista åtgärden avslutar uppgiften (pausa, helskärm …) svarar den i samma steg, så en sådan uppgift tar cirka 1,5 s. Konsolen visar hur tiden fördelades efter varje uppgift. Efter ett stopp startas processen om med samma sammanhang. `ny` börjar en helt ny konversation.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dexter   # one-time, ~6 GB download
+.\start.bat --dexter
+```
+
+Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up (Freefall works normally meanwhile) and only works on the primary monitor; elsewhere Claude clicks by coordinates.
+
+## Options
+
+| Flag | What it does |
+|---|---|
+| `--language en\|sv\|auto` | The language you speak and Claude answers in (default `en`) |
+| `--always-listen` | Start in always-listen mode |
+| `--dexter` | Use Dexter-1 for clicks |
+| `--follow-up 5` | Seconds it keeps listening after a task (0 = off) |
+| `--no-wake-word` | Push to talk only |
+| `--no-voice` | Text commands only |
+| `--whisper small` | A smaller, faster speech model (default `large-v3-turbo`) |
+| `--real-mouse` | Move your own pointer instead of Freefall's pointer |
+| `--no-tray` | No tray icon |
+| `--login` | Log in (again) with the Claude account Freefall should use |
+| `--engine api` | Call the Claude API directly instead of Claude Code (billed per token; needs `ant auth login` or `ANTHROPIC_API_KEY`) |
+| `--engine api --fastest` | API mode with fast mode for even quicker answers |
+
+**Start with Windows:** right-click the tray icon and pick *Start with Windows*. It starts hidden at login with the flags you used, logs to `%USERPROFILE%\.freefall\freefall.log`, and you quit from the icon.
+
+## Project layout
+
+| File | Role |
+|---|---|
+| `freefall/__main__.py` | Start-up, keyboard hooks (push to talk, Esc Esc), console |
+| `freefall/subscription.py` | Claude Code engine: the local MCP server and the warm session |
+| `freefall/agent.py` | API engine: streams actions while the answer is still being written |
+| `freefall/voice.py` | Microphone, wake word, push to talk, Whisper |
+| `freefall/intent.py` | The always-listen filter |
+| `freefall/quick.py` | Quick commands without Claude |
+| `freefall/memory.py` | Memory between sessions |
+| `freefall/screen.py` | Screen stream and multi-monitor handling |
+| `freefall/actions.py` | Mouse and keyboard, and the take-over watchdog |
+| `freefall/dexter.py` | Windows client for Dexter-1 |
+| `freefall/overlay.py`, `orb.py`, `bubble.py`, `cursor.py` | The orb, status bubble, countdown and Freefall's pointer |
+| `freefall/tray.py` | Tray icon and autostart |
+| `freefall/lang.py`, `paths.py` | Languages and where files live |
+
+Run the tests with `python -m tests.test_voice` in the Freefall environment.
+
+## FAQ
+
+**Does it cost extra?** Not in the default mode: it uses the Claude plan you're logged in with, through the official Claude Code CLI. Usage counts towards your plan's limits like any Claude Code session.
+
+**Is my voice sent anywhere?** No. Whisper runs on your PC. Only the transcribed text and screenshots go to Claude.
+
+**It hears things wrong.** Use the default `large-v3-turbo` model, set `--language` to the language you speak, and check that Windows uses the right microphone.
+
+**Where are my files?** `%USERPROFILE%\.freefall`: the Python environment, Freefall's Claude login, memory, logs and Dexter. Delete that folder to remove everything.
+
+---
+
+<sub>Freefall is an independent project and is not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic. Dexter-1 is by Steelman Labs (Apache 2.0).</sub>

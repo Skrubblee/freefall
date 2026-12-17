@@ -1,6 +1,6 @@
-"""Händerna: utför Claudes datoråtgärder med riktig mus och riktigt tangentbord.
+"""The hands: carry out Claude's computer actions with the real mouse and keyboard.
 
-Allt går genom muspekaren och tangenterna, precis som när du själv sitter vid datorn.
+Everything goes through the mouse pointer and the keys, just like when you sit at the computer yourself.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .screen import ScreenStream
 
 
 class Stopped(Exception):
-    """Användaren tog över eller tryckte på nödstopp."""
+    """The user took over or pressed the emergency stop."""
 
 
 _KEYS = {
@@ -58,17 +58,17 @@ def parse_key(name: str):
         return _KEYS[low]
     if len(raw) == 1:
         return KeyCode.from_char(raw.lower() if raw.isalpha() else raw)
-    raise ValueError(f"Okänd tangent: {name!r}")
+    raise ValueError(f"Unknown key: {name!r}")
 
 
 def parse_combo(text: str) -> list:
     if text.strip() == "+":
         return [KeyCode.from_char("+")]
     parts = [p for p in text.split("+") if p.strip()]
-    if text.endswith("++"):  # t.ex. "ctrl++"
+    if text.endswith("++"):  # e.g. "ctrl++"
         parts.append("+")
     if not parts:
-        raise ValueError("Tom tangentkombination")
+        raise ValueError("Empty key combination")
     return [parse_key(p) for p in parts]
 
 
@@ -78,9 +78,9 @@ def cursor_pos() -> tuple[int, int]:
     return pt.x, pt.y
 
 
-# Minsta tid mellan ett kortkommando och nästa tangent eller text.
-# shortcut: fast väntetid, testad mot en sida som är 150 ms sen per tangent; en ännu segare
-# sida kan behöva mer. Byt mot att vänta på fokusbyte (UI Automation) om det händer igen.
+# Minimum time between a shortcut and the next key or text.
+# A fixed wait, tested against a page that lags 150 ms per key; an even slower page may
+# need more. Switch to waiting for the focus change (UI Automation) if it happens again.
 SHORTCUT_SETTLE = 0.5
 
 MOUSE_ACTIONS = {"left_click", "right_click", "middle_click", "double_click", "triple_click",
@@ -88,32 +88,32 @@ MOUSE_ACTIONS = {"left_click", "right_click", "middle_click", "double_click", "t
 
 
 class Executor:
-    """Utför en åtgärd i taget och håller koll på var musen *borde* vara,
-    så att vi märker direkt om användaren rör musen och vill ta över."""
+    """Runs one action at a time and keeps track of where the mouse *should* be,
+    so we notice right away if the user moves the mouse and wants to take over."""
 
     def __init__(self, screen: ScreenStream, stop_event: threading.Event, on_click=None,
                  cursor=None, own_cursor: bool = True):
-        """cursor: overlayn (ritar Fritt falls egen pekare). own_cursor: din pekare stannar där
-        du har den; den hoppar bara till målet precis när Fritt fall klickar, och tillbaka."""
+        """cursor: the overlay (draws Freefall's own pointer). own_cursor: your pointer stays where
+        you left it; it only jumps to the target right when Freefall clicks, and back."""
         self.screen = screen
         self.cursor = cursor
         self.own_cursor = own_cursor and cursor is not None
-        self.home: tuple[int, int] | None = None  # var din pekare står
-        self.agent_pos: tuple[int, int] | None = None  # var Fritt falls pekare står
+        self.home: tuple[int, int] | None = None  # where your pointer is
+        self.agent_pos: tuple[int, int] | None = None  # where Freefall's pointer is
         self.stop_event = stop_event
         self.mouse = MouseController()
         self.kb = KeyboardController()
         self.on_click = on_click or (lambda x, y: None)
         self.lock = threading.Lock()
         self.busy = False
-        self.moving_mouse = False  # sant bara när VI flyttar musen (vakthunden väntar då)
+        self.moving_mouse = False  # true only while WE move the mouse (the watchdog waits then)
         self.held_keys: list = []
         self.held_buttons: set = set()
         self.expected: tuple[int, int] | None = None
         self.last_action_time = 0.0
-        self.shortcut_at = 0.0  # när senaste kortkommandot (med Ctrl/Alt/Win) trycktes
+        self.shortcut_at = 0.0  # when the last shortcut (with Ctrl/Alt/Win) was pressed
 
-    # ---- hjälpare ----
+    # ---- helpers ----
     def _check(self):
         if self.stop_event.is_set():
             raise Stopped()
@@ -124,12 +124,12 @@ class Executor:
 
     def _move(self, sx: int, sy: int):
         self.mouse.position = (sx, sy)
-        if cursor_pos() != (sx, sy):  # sällsynt förskjutning mellan skärmar med olika skalning
+        if cursor_pos() != (sx, sy):  # rare offset between screens with different scaling
             self.mouse.position = (sx, sy)
         self.expected = cursor_pos()
 
     def _point(self, inp: dict) -> tuple[int, int] | None:
-        if inp.get("screen_xy"):  # redan i skärmens pixlar (snabbkommandon)
+        if inp.get("screen_xy"):  # already in screen pixels (quick commands)
             return int(inp["screen_xy"][0]), int(inp["screen_xy"][1])
         c = inp.get("coordinate")
         if c is None:
@@ -139,7 +139,7 @@ class Executor:
     def _require_point(self, inp: dict, key: str = "coordinate") -> tuple[int, int]:
         c = inp.get(key)
         if not c or len(c) != 2 or c[0] is None or c[1] is None:
-            raise ValueError(f"{key} saknas: ange x och y")
+            raise ValueError(f"{key} is missing: give x and y")
         return self.screen.to_screen(c[0], c[1])
 
     def _press(self, k):
@@ -154,8 +154,8 @@ class Executor:
                 self.held_keys.remove(k)
 
     def _with_keys(self, keys: list, fn):
-        """Håller tangenterna medan fn körs. Släpper bara det som faktiskt trycktes ned,
-        även om något går fel halvvägs."""
+        """Holds the keys while fn runs. Releases only what was actually pressed,
+        even if something fails halfway."""
         pressed = []
         try:
             for k in keys:
@@ -167,8 +167,8 @@ class Executor:
                 self._release(k)
 
     def _after_shortcut(self):
-        """Chrome låter sidan svara på ett kortkommando först (Ctrl+L, Ctrl+T …) och flyttar fokus
-        efteråt. Skrivs text direkt efter hamnar den på sidan, t.ex. i ett Google-dokument."""
+        """Chrome lets the page respond to a shortcut first (Ctrl+L, Ctrl+T …) and moves focus
+        afterwards. Text typed right after lands on the page, e.g. in a Google Doc."""
         wait = SHORTCUT_SETTLE - (time.monotonic() - self.shortcut_at)
         if wait > 0:
             self._sleep(wait)
@@ -187,7 +187,7 @@ class Executor:
                 self.held_buttons.discard(button)
 
     def release_all(self):
-        """Släpper allt som kan ha fastnat nedtryckt (anropas när en uppgift slutar)."""
+        """Releases anything that may be stuck down (called when a task ends)."""
         for b in list(self.held_buttons):
             try:
                 self._button(b, False)
@@ -205,20 +205,20 @@ class Executor:
         self.agent_pos = None
 
     def finish_task(self):
-        """Uppgiften är slut: lämna tillbaka din pekare där du hade den (om du inte tagit över)."""
+        """The task is over: put your pointer back where you had it (unless you took over)."""
         if not self.own_cursor or self.home is None or self.held_buttons:
             return
         if self.expected is not None and math.dist(cursor_pos(), self.expected) <= 12:
             self._move(*self.home)
 
-    # ---- egen pekare ----
+    # ---- own pointer ----
     def _takeover_check(self):
         if self.expected and math.dist(cursor_pos(), self.expected) > 12:
-            self.stop_event.set()  # du rörde musen: du tar över
+            self.stop_event.set()  # you moved the mouse: you take over
             raise Stopped()
 
     def _glide(self, p: tuple[int, int]):
-        """Låter Fritt falls pekare glida till p (din pekare står still under tiden)."""
+        """Lets Freefall's pointer glide to p (your pointer stays still meanwhile)."""
         if self.cursor is None:
             return
         frm = self.agent_pos or cursor_pos()
@@ -230,25 +230,25 @@ class Executor:
             self._takeover_check()
 
     def _goto(self, p: tuple[int, int]):
-        """Den riktiga pekaren till p, precis innan den behövs där."""
+        """The real pointer to p, right before it is needed there."""
         self._glide(p)
         self._move(*p)
 
     def _park(self):
-        """Tillbaka till där du hade pekaren (efter att klicket hunnit registreras)."""
+        """Back to where you had the pointer (after the click has registered)."""
         if self.own_cursor and self.home and not self.held_buttons:
             self._sleep(0.03)
             self._move(*self.home)
 
     def follow(self, sx: int, sy: int):
-        """Dexter flyttade den riktiga pekaren: låt Fritt falls pekare följa med."""
+        """Dexter moved the real pointer: let Freefall's pointer follow."""
         self.agent_pos = (sx, sy)
         if self.cursor is not None:
             self.cursor.cursor_set(sx, sy)
 
-    # ---- huvudfunktion ----
+    # ---- main function ----
     def run(self, name: str, inp: dict) -> str:
-        """Utför en medlem i computer-verktygssatsen. Returnerar text för tool_result."""
+        """Runs one member of the computer toolset. Returns text for the tool_result."""
         self._check()
         with self.lock:
             self.busy = True
@@ -256,7 +256,7 @@ class Executor:
             try:
                 result = self._dispatch(name, inp or {})
             finally:
-                if name != "wait":  # efter en wait är skärmen redan lugn
+                if name != "wait":  # after a wait the screen is already calm
                     self.last_action_time = time.time()
                 self.moving_mouse = False
                 self.busy = False
@@ -271,7 +271,7 @@ class Executor:
             p = self._point(inp) or (self.agent_pos if self.own_cursor else None)
             if p:
                 self._goto(p)
-                self._sleep(0.015)  # låt hovring och träffytor hinna uppdateras
+                self._sleep(0.015)  # let hover states and hit areas update
             pos = p or cursor_pos()
             self.on_click(*pos)
             self._with_modifiers(inp.get("text"), lambda: self.mouse.click(button, count))
@@ -279,7 +279,7 @@ class Executor:
             return "OK"
 
         if name == "mouse_move":
-            # Hovring behöver den riktiga pekaren, så den stannar där till nästa åtgärd.
+            # Hovering needs the real pointer, so it stays there until the next action.
             self._goto(self._require_point(inp))
             return "OK"
 
@@ -295,7 +295,7 @@ class Executor:
                     for i in range(1, steps + 1):
                         self._sleep(0.012)
                         if self.expected and math.dist(cursor_pos(), self.expected) > 12:
-                            self.stop_event.set()  # du tog tag i musen mitt i dragningen
+                            self.stop_event.set()  # you grabbed the mouse in the middle of the drag
                             raise Stopped()
                         q = (start[0] + (end[0] - start[0]) * i // steps,
                              start[1] + (end[1] - start[1]) * i // steps)
@@ -310,7 +310,7 @@ class Executor:
 
         if name in ("left_mouse_down", "left_mouse_up"):
             if self.own_cursor and self.agent_pos:
-                self._move(*self.agent_pos)  # knappen ska tryckas där Fritt falls pekare står
+                self._move(*self.agent_pos)  # press the button where Freefall's pointer is
             self._button(Button.left, name == "left_mouse_down")
             if name == "left_mouse_up":
                 self._park()
@@ -336,7 +336,7 @@ class Executor:
         if name == "type":
             self._after_shortcut()
             text = inp.get("text", "")
-            # Skriv i bitar så att nödstoppet hinner bita även på långa texter.
+            # Type in chunks so the emergency stop works even on long texts.
             for i in range(0, len(text), 40):
                 self._check()
                 self.kb.type(text[i:i + 40])
@@ -361,4 +361,4 @@ class Executor:
             self._sleep(min(float(inp.get("duration", 1)), 30))
             return "OK"
 
-        raise ValueError(f"Okänd åtgärd: {name}")
+        raise ValueError(f"Unknown action: {name}")

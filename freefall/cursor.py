@@ -1,9 +1,9 @@
-"""Fritt falls egen muspekare: en himmelsblå pekare med namnlapp som glider dit agenten ska klicka.
+"""Freefall's own mouse pointer: a sky-blue pointer with a name tag that glides to where the agent will click.
 
-Windows har bara en riktig muspekare. Den här pekaren är ett eget, genomskinligt fönster
-som visar var Fritt fall jobbar, medan din riktiga pekare står kvar där du lämnade den.
-Precis vid ett klick hoppar den riktiga pekaren dit, klickar och hoppar tillbaka
-(se actions.Executor). Fönstret går att klicka igenom och syns inte i skärmbilderna.
+Windows only has one real mouse pointer. This pointer is a separate transparent window
+that shows where Freefall is working, while your real pointer stays where you left it.
+Right at a click the real pointer jumps there, clicks and jumps back
+(see actions.Executor). The window is click-through and doesn't show up in the screenshots.
 """
 
 from __future__ import annotations
@@ -18,28 +18,28 @@ from .bubble import _font
 from .orb import (GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                   WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, _LayeredSurface, user32)
 
-W, H = 150, 86  # fönstret
-TX, TY = 34, 28  # pekarens spets i fönstret (plats runt om för klickringen)
+W, H = 150, 86  # the window
+TX, TY = 34, 28  # the pointer tip in the window (room around it for the click ring)
 SS = 4
-TOP, BOTTOM = (125, 211, 252), (37, 99, 235)  # himmelsblå → djupblå
+TOP, BOTTOM = (125, 211, 252), (37, 99, 235)  # sky blue -> deep blue
 LABEL = "Claude"
 
 
 def _sprite() -> np.ndarray:
-    """Ritar pekaren och namnlappen en gång (RGBA, ej förmultiplicerad)."""
+    """Draws the pointer and the name tag once (RGBA, not premultiplied)."""
     big = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
-    k = 21 * SS  # pekarens höjd
+    k = 21 * SS  # the pointer's height
     ox, oy = TX * SS, TY * SS
     shape = [(0, 0), (0, 0.98), (0.26, 0.74), (0.44, 1.12), (0.6, 1.05), (0.43, 0.68), (0.76, 0.66)]
     pts = [(ox + x * k, oy + y * k) for x, y in shape]
 
-    # Skugga.
+    # Shadow.
     sh = Image.new("L", big.size, 0)
     ImageDraw.Draw(sh).polygon([(x + 1.5 * SS, y + 2.5 * SS) for x, y in pts], fill=120)
     sh = sh.filter(ImageFilter.GaussianBlur(3 * SS))
     big.paste(Image.new("RGBA", big.size, (0, 0, 0, 255)), (0, 0), sh)
 
-    # Vit kant och gradientfylld kropp.
+    # White outline and a gradient-filled body.
     edge = Image.new("L", big.size, 0)
     ImageDraw.Draw(edge).polygon(pts, fill=255)
     edge = edge.filter(ImageFilter.MaxFilter(2 * int(1.6 * SS) + 1))
@@ -51,7 +51,7 @@ def _sprite() -> np.ndarray:
     grad = np.repeat(grad, W * SS, axis=1).astype(np.uint8)
     big.paste(Image.fromarray(grad, "RGB").convert("RGBA"), (0, 0), body)
 
-    # Namnlapp nere till höger om pekaren.
+    # Name tag below and to the right of the pointer.
     font = _font(11 * SS, "Semibold")
     tw = font.getlength(LABEL)
     lx, ly = ox + 0.62 * k, oy + 0.98 * k
@@ -87,18 +87,18 @@ class AgentCursor:
         self.sprite = _sprite()
         yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
         self._d = np.sqrt((xx - TX) ** 2 + (yy - TY) ** 2)
-        self.pos: tuple[float, float] | None = None  # spetsens skärmposition
+        self.pos: tuple[float, float] | None = None  # the tip's screen position
         self.alpha = 0.0
-        self.ring = None  # (starttid) för klickringen
-        self._glide = None  # (från, till, start, längd)
+        self.ring = None  # (start time) of the click ring
+        self._glide = None  # (from, to, start, duration)
         self._fade_job = None
         self._job = None
 
-    # ---- anropas i tk-tråden ----
+    # ---- called in the tk thread ----
     def glide(self, x: int, y: int, dur: float, start: tuple[int, int] | None = None):
         self._cancel_fade()
         if self.pos is None or self.alpha <= 0.01:
-            self.pos = start or (x, y)  # dyker upp där din pekare står och glider iväg
+            self.pos = start or (x, y)  # appears where your pointer is and glides off
         self._glide = (self.pos, (x, y), time.perf_counter(), max(dur, 0.001))
         self._animate()
 
@@ -118,7 +118,7 @@ class AgentCursor:
         self._animate()
 
     def finish(self):
-        """Uppgiften är klar: tona ut pekaren efter en kort stund."""
+        """The task is done: fade the pointer out after a short while."""
         self._cancel_fade()
         self._fade_job = self.root.after(900, self._fade)
 
@@ -157,7 +157,7 @@ class AgentCursor:
         if self._glide:
             (x0, y0), (x1, y1), t0, dur = self._glide
             u = min(1.0, (now - t0) / dur)
-            e = 4 * u ** 3 if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2  # mjuk start och inbromsning
+            e = 4 * u ** 3 if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2  # soft start and stop
             self.pos = (x0 + (x1 - x0) * e, y0 + (y1 - y0) * e)
             if u >= 1.0:
                 self._glide = None
@@ -183,9 +183,9 @@ class AgentCursor:
             p = min(1.0, (time.perf_counter() - self.ring) / 0.32)
             r = 5 + 20 * (1 - (1 - p) ** 2)
             ring = np.clip(1.6 - np.abs(self._d - r), 0, 1) * (1 - p) * 0.9
-            ring += np.exp(-(self._d / (7 + 6 * p)) ** 2) * (1 - p) * 0.35  # liten blixt vid spetsen
+            ring += np.exp(-(self._d / (7 + 6 * p)) ** 2) * (1 - p) * 0.35  # a small flash at the tip
             img = img.copy()
-            under = np.clip(ring - img[..., 3] / 255, 0, 1)  # ringen ritas under pekaren
+            under = np.clip(ring - img[..., 3] / 255, 0, 1)  # the ring is drawn under the pointer
             col = np.array(TOP, np.float32)
             a0 = img[..., 3:4] / 255
             img[..., :3] = (img[..., :3] * a0 + col * under[..., None]) / np.maximum(a0 + under[..., None], 1e-4)

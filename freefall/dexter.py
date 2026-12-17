@@ -1,15 +1,15 @@
-"""Dexter-1 som Fritt falls snabba "händer" på Windows.
+"""Dexter-1 as Freefall's fast "hands" on Windows.
 
-Dexter-1 (SteelmanLabs, Apache 2.0) är en liten modell som styr muspekaren i
-realtid utifrån skärmen som video. Claude bestämmer VAD som ska göras
-("Klicka på knappen \"Prenumerera\""), Dexter gör det.
+Dexter-1 (Steelman Labs, Apache 2.0) is a small model that drives the mouse pointer in
+real time from the screen as video. Claude decides WHAT to do
+(Click the \"Subscribe\" button), Dexter does it.
 
-Steelman Labs klient finns bara för macOS. Här återanvänds deras
-plattformsoberoende sessionslogik (vla_client) och bara den Windows-specifika
-delen är ny: muspekare, skärmbilder och fönsterlista.
+Steelman Labs' client is macOS only. This reuses their
+cross-platform session logic (vla_client), and only the Windows-specific
+part is new: mouse pointer, screenshots and window list.
 
-Dexter ser skärmen i 1366x768 (en av storlekarna modellen tränats på).
-Musrörelserna skalas tillbaka till den riktiga skärmen.
+Dexter sees the screen at 1366x768 (one of the sizes the model was trained on).
+The mouse movements are scaled back to the real screen.
 """
 
 from __future__ import annotations
@@ -38,31 +38,32 @@ from vla_client.screen import ScreenStream as VlaScreenStream
 from vla_client.session import EndRule, FixedEndpoint, Phase, PointerHow, ThinSession
 from vla_protocol import Platform, Rect
 
+from . import paths
 from .actions import Executor, cursor_pos
 from .screen import ScreenStream, model_size
 
-DEXTER_DIR = Path.home() / ".fritt-fall" / "dexter"
+DEXTER_DIR = paths.DEXTER_DIR
 SERVER_DIR = DEXTER_DIR / "server"
 SERVER_PYTHON = SERVER_DIR / ".venv" / "Scripts" / "python.exe"
-LOG_FILE = Path.home() / ".fritt-fall" / "dexter-server.log"
+LOG_FILE = paths.DATA_DIR / "dexter-server.log"
 TAKEOVER_PX = 12
 
 PROMPT = """
-Snabba händer (Dexter):
-- act har även åtgärden "pointer" med ett "instruction"-fält. Då styr en snabb lokal modell (Dexter) muspekaren i realtid utifrån skärmen som video.
-- Använd pointer för mål som har en synlig text eller ett tydligt utseende: knappar, ikoner, flikar, länkar, menyval, kryssrutor och små mål. Det är snabbare och träffsäkrare än koordinater.
-- Använd x och y i stället för mål utan namn som bara bestäms av sin position (t.ex. en punkt på en videos tidslinje eller en plats i en bild), på andra skärmar än huvudskärmen, och när kommandot säger att Dexter inte är redo.
-- Dra och scrolla med pointer kräver until_done=true.
-- Skriv instruktionen på engelska. Börja med handlingen (Click, Double-click, Right-click, Drag, Hold, Scroll), namnge målet med sin synliga text inom citattecken följt av typ och plats. Ingen punkt på slutet. Exempel: Click the "Subscribe" button below the video
-- Ett mål eller en gest per instruktion. Dela "Click Sort and pick Price" i två pointer-åtgärder i samma act.
-- Scroll: ange riktning och citera texten som ska bli synlig: Scroll down until "Nordic cabinet" is visible
-- Lägg type och key i egna åtgärder direkt efter klicket som ger fokus.
-- Svaret anger hur varje pointer slutade (released, complete, impossible, timed out). "released" och "complete" bevisar inte att rätt mål träffades: kontrollera i skärmbilden. Om Dexter missar: gör om med tydligare instruktion, eller använd ett vanligt klick med x och y.
+Fast hands (Dexter):
+- act also has the action "pointer" with an "instruction" field. A fast local model (Dexter) then drives the mouse pointer in real time from the screen as video.
+- Use pointer for targets with visible text or a clear look: buttons, icons, tabs, links, menu items, checkboxes and small targets. It is faster and more accurate than coordinates.
+- Use x and y instead for unnamed targets defined only by their position (e.g. a point on a video's timeline or a spot in an image), on screens other than the primary one, and when the command says Dexter isn't ready.
+- Dragging and scrolling with pointer require until_done=true.
+- Write the instruction in English. Start with the action (Click, Double-click, Right-click, Drag, Hold, Scroll), name the target by its visible text in quotes followed by its type and place. No period at the end. Example: Click the "Subscribe" button below the video
+- One target or gesture per instruction. Split "Click Sort and pick Price" into two pointer actions in the same act.
+- Scroll: give the direction and quote the text that should become visible: Scroll down until "Nordic cabinet" is visible
+- Put type and key in their own actions right after the click that gives focus.
+- The answer says how each pointer ended (released, complete, impossible, timed out). "released" and "complete" don't prove the right target was hit: check the screenshot. If Dexter misses: retry with a clearer instruction, or use a normal click with x and y.
 """
 
 
 class WindowsFrames(VlaScreenStream):
-    """Ger Dexter Fritt falls skärmström, nedskalad till 1366x768."""
+    """Gives Dexter Freefall's screen stream, scaled down to 1366x768."""
 
     def __init__(self, screen: ScreenStream):
         self.screen = screen
@@ -74,7 +75,7 @@ class WindowsFrames(VlaScreenStream):
 
     def latest(self) -> StreamFrame:
         if self.screen.active is not self.screen.primary and self.last is not None:
-            return self.last  # Dexter ser bara huvudskärmen; håll kvar senaste bilden därifrån
+            return self.last  # Dexter only sees the primary screen; keep the last frame from there
         seq, pixels = self.screen.latest_small_bgra()
         self.last = StreamFrame(pixels, time.monotonic(), seq, self.display)
         return self.last
@@ -84,7 +85,7 @@ class WindowsFrames(VlaScreenStream):
 
 
 class WindowsDesktop:
-    """Desktop-gränssnittet som vla_client förväntar sig, för Windows."""
+    """The desktop interface vla_client expects, for Windows."""
 
     def __init__(self, screen: ScreenStream, executor: Executor, stop_event: threading.Event):
         self.screen, self.executor, self.stop_event = screen, executor, stop_event
@@ -103,13 +104,13 @@ class WindowsDesktop:
         return ()
 
     def begin_action(self) -> None:
-        """Ny pointer-åtgärd: utgå från var musen står nu, inte var Dexter lämnade den förra gången
-        (annars ser det ut som att du tagit över så fort du rört musen mellan två klick)."""
+        """New pointer action: start from where the mouse is now, not where Dexter left it last time
+        (otherwise it looks like you took over as soon as you moved the mouse between two clicks)."""
         self.last_physical = cursor_pos()
         self.takeover = None
 
     def position(self) -> ScreenPoint:
-        """Muspekaren i Dexters koordinater, som alltid avser huvudskärmen."""
+        """The mouse pointer in Dexter's coordinates, which always refer to the primary screen."""
         p = self.screen.primary
         w, h = model_size(p.width, p.height, self.screen.max_long_edge)
         cx, cy = cursor_pos()
@@ -122,8 +123,8 @@ class WindowsDesktop:
             return
         now = cursor_pos()
         if self.last_physical and math.dist(now, self.last_physical) > TAKEOVER_PX:
-            self.takeover = f"musen stod på {now}, Dexter satte den på {self.last_physical}"
-            self.stop_event.set()  # du rörde musen: du tar över
+            self.takeover = f"the mouse was at {now}, Dexter put it at {self.last_physical}"
+            self.stop_event.set()  # you moved the mouse: you take over
             self.release_all()
             return
         px, py = self.screen.to_screen(command.position.x, command.position.y)
@@ -162,11 +163,11 @@ def free_port() -> int:
 
 
 class DexterServer:
-    """Startar Dexter-servern lokalt på grafikkortet, bara på 127.0.0.1 och med nyckel."""
+    """Starts the Dexter server locally on the GPU, only on 127.0.0.1 and with a key."""
 
     def __init__(self, device: str = "cuda:0"):
         if not SERVER_PYTHON.exists():
-            raise FileNotFoundError(f"Dexter-servern är inte installerad ({SERVER_PYTHON}).")
+            raise FileNotFoundError(f"The Dexter server isn't installed ({SERVER_PYTHON}). Run install.ps1 -Dexter.")
         self.port = free_port()
         self.key = secrets.token_urlsafe(24)
         env = dict(os.environ, DEXTER_SERVER_KEY=self.key, PYTHONUTF8="1")
@@ -176,14 +177,14 @@ class DexterServer:
              "--host", "127.0.0.1", "--port", str(self.port), "--device", device],
             cwd=SERVER_DIR, env=env, stdout=self.log, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        atexit.register(self.stop)  # servern får aldrig bli kvar på grafikkortet
+        atexit.register(self.stop)  # the server must never be left running on the GPU
 
     @property
     def url(self) -> str:
         return f"ws://127.0.0.1:{self.port}/ws"
 
     def wait_ready(self, timeout: float = 900) -> None:
-        """Väntar tills servern lyssnar (första gången laddas modellen ned, ~1,7 GB)."""
+        """Waits until the server listens (the first time the model is downloaded, ~1.7 GB)."""
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self.proc.poll() is not None:
@@ -191,7 +192,7 @@ class DexterServer:
             if "serving on" in LOG_FILE.read_text(encoding="utf-8", errors="replace"):
                 return
             time.sleep(0.5)
-        raise TimeoutError("Dexter-servern startade inte i tid.")
+        raise TimeoutError("The Dexter server didn't start in time.")
 
     def tail(self) -> str:
         return LOG_FILE.read_text(encoding="utf-8", errors="replace").strip()[-400:]
@@ -230,60 +231,60 @@ class DexterHands:
 
     def _start(self):
         try:
-            print("[dexter] Startar servern på grafikkortet (första gången hämtas modellen)…")
+            print("[dexter] Starting the server on the GPU (the first time, the model is downloaded)…")
             self.server = DexterServer()
             self.server.wait_ready()
-            print("[dexter] Servern lyssnar. Ansluter och värmer upp modellen…")
+            print("[dexter] The server is listening. Connecting and warming up the model…")
             desktop = self.desktop = WindowsDesktop(self.screen, self.executor, self.stop_event)
             self.session = ThinSession(FixedEndpoint(self.server.url, self.server.key), desktop,
                                        PixelFrameSource(WindowsFrames(self.screen)),
-                                       Platform.LINUX, "fritt-fall-0.1")
+                                       Platform.LINUX, "freefall-0.1")
             self.session.open()
             deadline = time.time() + 600
             while time.time() < deadline:
                 st = self.session.state()
                 if st.phase is Phase.READY:
                     self._ready.set()
-                    print(f"[dexter] Redo ({st.model or 'Dexter-1'}).")
+                    print(f"[dexter] Ready ({st.model or 'Dexter-1'}).")
                     return
                 if st.phase is Phase.FAILED or st.phase is Phase.CLOSED:
                     raise RuntimeError(st.shown())
                 time.sleep(0.2)
-            raise TimeoutError("Dexter blev inte redo i tid.")
+            raise TimeoutError("Dexter wasn't ready in time.")
         except Exception as e:
             self.error = str(e)
             tail = self.server.tail() if self.server else ""
-            print(f"[dexter] Kunde inte starta: {e}\n{tail}")
+            print(f"[dexter] Could not start: {e}\n{tail}")
 
     def pointer(self, instruction: str, timeout_s: float = 10.0, until_done: bool = False) -> tuple[bool, str]:
-        """Kör en Dexter-instruktion. Returnerar (lyckades, beskrivning)."""
+        """Runs one Dexter instruction. Returns (succeeded, description)."""
         if not self.ready or self.session is None:
-            return False, f"Dexter är inte redo ({self.error or 'startar fortfarande'}). Använd x och y."
+            return False, f"Dexter isn't ready ({self.error or 'still starting'}). Use x and y."
         if self.screen.active is not self.screen.primary:
-            return False, "Dexter fungerar bara på huvudskärmen. Använd x och y på den här skärmen"
+            return False, "Dexter only works on the primary screen. Use x and y on this screen"
         with self.lock:
             self.executor.busy = True
             self.executor.moving_mouse = True
             ex = self.executor
             if ex.own_cursor and ex.agent_pos:
-                ex._move(*ex.agent_pos)  # Dexter börjar där Fritt falls pekare står
+                ex._move(*ex.agent_pos)  # Dexter starts where Freefall's pointer is
             self.desktop.begin_action()
             try:
                 end = self.session.play_pointer(
                     instruction.strip().rstrip("."), None, timeout_s, self.stop_event,
                     EndRule.STATUS if until_done else EndRule.RELEASE)
             finally:
-                self.desktop.release_all()  # ingen musknapp får bli kvar nedtryckt
+                self.desktop.release_all()  # no mouse button may stay pressed
                 self.executor.agent_pos = cursor_pos()
                 if self.executor.own_cursor and self.executor.home and not self.stop_event.is_set():
                     time.sleep(0.03)
-                    self.executor._move(*self.executor.home)  # tillbaka till din plats
+                    self.executor._move(*self.executor.home)  # back to your spot
                 self.executor.moving_mouse = False
                 self.executor.busy = False
                 self.executor.last_action_time = time.time()
                 self.executor.expected = cursor_pos()
         ok = end.how in (PointerHow.RELEASED, PointerHow.COMPLETE)
-        return ok, f"{end.how.value} efter {end.seconds:.1f} s"
+        return ok, f"{end.how.value} after {end.seconds:.1f} s"
 
     def stop(self):
         try:

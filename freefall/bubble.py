@@ -1,8 +1,8 @@
-"""Statusbubblan under orben: mörkt glas med mjuk skugga, en lysande statusikon
-och text som tonar in och glider ned.
+"""The status bubble under the orb: dark glass with a soft shadow, a glowing status dot
+and text that fades in and slides down.
 
-Ritas med PIL och visas i ett eget lagrat fönster med genomskinlighet per pixel,
-precis som orben. Den går att klicka igenom och syns inte i skärmbilderna.
+Drawn with PIL and shown in its own layered window with per-pixel transparency,
+just like the orb. It is click-through and doesn't show up in the screenshots.
 """
 
 from __future__ import annotations
@@ -13,15 +13,17 @@ import tkinter as tk
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from . import lang
+
 from .orb import (GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                   WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, _LayeredSurface, user32)
 
-W, H = 700, 110  # fönstrets storlek, inklusive skugga
-MAX_TEXT_W = 460  # textens bredd innan den bryts
-PAD = 16  # plats för skuggan runt bubblan
-SS = 3  # översampling för mjuka kanter
+W, H = 700, 110  # window size, including the shadow
+MAX_TEXT_W = 460  # text width before it wraps
+PAD = 16  # room for the shadow around the bubble
+SS = 3  # supersampling for soft edges
 
-# Färg för ikon och glöd per läge.
+# Color of the dot and glow per state.
 ACCENT = {
     "idle": (148, 163, 184),
     "listening": (56, 189, 248),
@@ -35,11 +37,11 @@ ACCENT = {
 
 
 def _quotes(text: str) -> str:
-    """Raka citattecken blir svenska: ”så här”."""
+    """Straight quotes become typographic ones: “like this” (Swedish: ”så här”)."""
     out, n = [], 0
     for ch in text:
         if ch == '"':
-            out.append("”")
+            out.append("”" if lang.current == "sv" or n % 2 else "“")
             n += 1
         else:
             out.append(ch)
@@ -76,7 +78,7 @@ def _wrap(text: str, font, width: int, max_lines: int = 2) -> list[str]:
     if line and len(lines) < max_lines:
         lines.append(line)
     shown = " ".join(lines)
-    if len(shown) < len(" ".join(words)):  # för lång: avsluta med …
+    if len(shown) < len(" ".join(words)):  # too long: end with …
         last = lines[-1]
         while last and font.getlength(last + "…") > width:
             last = last[:-1].rstrip()
@@ -85,8 +87,8 @@ def _wrap(text: str, font, width: int, max_lines: int = 2) -> list[str]:
 
 
 def render(text: str, state: str, sub: str | None = None) -> Image.Image:
-    """Ritar en liten, diskret pill (med skugga) som en RGBA-bild på W x H.
-    sub är en valfri andra rad i dämpad färg."""
+    """Draws a small, discreet pill (with a shadow) as a W x H RGBA image.
+    sub is an optional second line in a muted color."""
     accent = ACCENT.get(state, ACCENT["idle"])
     font = _font(13, "Semibold")
     sub_font = _font(12, "Regular")
@@ -103,19 +105,19 @@ def render(text: str, state: str, sub: str | None = None) -> Image.Image:
     radius = min(bh // 2, 15)
 
     out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # Mjuk, låg skugga.
+    # A soft, low shadow.
     shadow = Image.new("L", (W, H), 0)
     ImageDraw.Draw(shadow).rounded_rectangle([x0 + 3, y0 + 5, x0 + bw - 3, y0 + bh + 3],
                                              radius=radius, fill=90)
     out.paste(Image.new("RGBA", (W, H), (2, 6, 23, 255)), (0, 0),
               shadow.filter(ImageFilter.GaussianBlur(9)))
 
-    # Glaset, översamplat för mjuka hörn.
+    # The glass, supersampled for soft corners.
     big = Image.new("RGBA", (bw * SS, bh * SS), (0, 0, 0, 0))
     bd = ImageDraw.Draw(big)
     bd.rounded_rectangle([0, 0, bw * SS - 1, bh * SS - 1], radius=radius * SS,
                          fill=(17, 20, 28, 205), outline=(255, 255, 255, 30), width=SS)
-    # Statusprick med liten glöd.
+    # Status dot with a small glow.
     cx, cy, r = (14 + dot / 2) * SS, (7 + line_h / 2) * SS if sub_lines else bh * SS / 2, dot / 2 * SS
     halo = Image.new("L", big.size, 0)
     ImageDraw.Draw(halo).ellipse([cx - r * 2.2, cy - r * 2.2, cx + r * 2.2, cy + r * 2.2], fill=110)
@@ -136,7 +138,7 @@ def render(text: str, state: str, sub: str | None = None) -> Image.Image:
 
 
 class Bubble:
-    """Visar statusbubblan centrerad under orben, med mjuk in- och uttoning."""
+    """Shows the status bubble centered under the orb, with a soft fade in and out."""
 
     def __init__(self, root: tk.Tk, center_x: int, top_y: int):
         self.root = root
@@ -153,7 +155,7 @@ class Bubble:
                               | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         user32.SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE)
         self.surface = _LayeredSurface(W, H)
-        self.img: np.ndarray | None = None  # aktuell bild, RGBA
+        self.img: np.ndarray | None = None  # current image, RGBA
         self.shown = 0.0  # 0 = dold, 1 = helt synlig
         self.target = 0.0
         self.key: tuple | None = None
@@ -168,7 +170,7 @@ class Bubble:
         self.key = key
         self.img = np.asarray(render(*key), dtype=np.float32)
         self.target = 1.0
-        if replacing:  # byt text direkt, med en kort puls i stället för ny inglidning
+        if replacing:  # swap the text right away, with a short pulse instead of a new slide-in
             self.shown = 0.82
         self._animate()
 
@@ -187,7 +189,7 @@ class Bubble:
             frame[..., 3] *= t
             frame = frame.astype(np.uint8)
         ease = 1 - (1 - t) ** 3
-        dy = int(round((1 - ease) * -6))  # glider ned 6 px när den tonar in
+        dy = int(round((1 - ease) * -6))  # slides down 6 px while fading in
         self.surface.push(self.hwnd, Image.fromarray(frame, "RGBA"), self.x, self.y + dy)
 
     def _animate(self):

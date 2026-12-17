@@ -4,9 +4,9 @@ __pycache__/
 .venv/
 venv/
 
-# Genererad ögonblicksbild av all kod för granskning (skapas om vid behov)
-granskning/gemini-granskning-med-kod.md
+# Local review notes
+granskning/
 
-# Lokala loggar och inställningar
+# Local logs and settings
 *.log
 .env

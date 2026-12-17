@@ -1,13 +1,13 @@
-"""Orben: en levande, böljande bubbla högst upp på skärmen med himmelsfärger som flyter runt inuti.
+"""The orb: a living, wobbling bubble at the top of the screen with sky colors flowing around inside.
 
-- Vilar: liten och genomskinlig, så den inte stör. Den lyser upp när du pratar med den eller när den jobbar.
-- Allt i himmelstema: blått och vitt som flyter runt som moln.
-- Lyssnar: växer i takt med din röst. Tänker: snurrar snabbare.
-- Stoppad/fel: en svag röd ton.
+- Resting: small and translucent, so it doesn't get in the way. It lights up when you talk to it or when it works.
+- All in a sky theme: blue and white flowing around like clouds.
+- Listening: grows with your voice. Thinking: spins faster.
+- Stopped/error: a faint red tint.
 
-Ritas med numpy och visas som ett lagrat fönster med äkta genomskinlighet per pixel
-(UpdateLayeredWindow). Fönstret går att klicka igenom och syns inte i skärmbilderna
-som skickas till modellen.
+Rendered with numpy and shown as a layered window with real per-pixel transparency
+(UpdateLayeredWindow). The window is click-through and doesn't show up in the screenshots
+sent to the model.
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ from ctypes import wintypes
 import numpy as np
 from PIL import Image
 
-SIZE = 120  # fönstrets storlek i pixlar, inklusive glöd
-CY = 50  # kulans mittpunkt (y) i fönstret
+SIZE = 120  # window size in pixels, including the glow
+CY = 50  # the ball's center (y) in the window
 
-# Tre färger som flyter runt inuti kulan, per läge.
-PALETTES = {  # himmelstema: blått och vitt som moln, oavsett läge
+# Three colors flowing around inside the ball, per state.
+PALETTES = {  # sky theme: blue and white like clouds, whatever the state
     "idle": ((224, 242, 254), (147, 197, 253), (186, 230, 253)),
     "listening": ((255, 255, 255), (56, 189, 248), (59, 130, 246)),
     "thinking": ((224, 231, 255), (96, 165, 250), (129, 140, 248)),
@@ -35,7 +35,7 @@ PALETTES = {  # himmelstema: blått och vitt som moln, oavsett läge
     "stopped": ((255, 241, 242), (251, 113, 133), (147, 197, 253)),
     "error": ((255, 241, 242), (251, 113, 133), (147, 197, 253)),
 }
-# Hur snabbt färgerna snurrar.
+# How fast the colors spin.
 SPEED = {"idle": 0.35, "listening": 0.9, "thinking": 2.4, "acting": 1.6, "done": 0.6,
          "hint": 0.8, "stopped": 0.4, "error": 0.4}
 
@@ -90,7 +90,7 @@ gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
 
 class _LayeredSurface:
-    """En återanvänd DIB-yta för UpdateLayeredWindow (skapas en gång, inte per bildruta)."""
+    """A reused DIB surface for UpdateLayeredWindow (created once, not per frame)."""
 
     def __init__(self, w: int, h: int):
         self.w, self.h = w, h
@@ -102,11 +102,11 @@ class _LayeredSurface:
         self.old = gdi32.SelectObject(self.hdc, self.hbmp)
 
     def push(self, hwnd, img: Image.Image, x: int, y: int):
-        """Visar en RGBA-bild i ett lagrat fönster med genomskinlighet per pixel."""
+        """Shows an RGBA image in a layered window with per-pixel transparency."""
         import numpy as np
         arr = np.asarray(img, dtype=np.uint16)
         alpha = arr[..., 3:4]
-        # Förmultiplicera färgerna med alfa, som UpdateLayeredWindow kräver.
+        # Premultiply the colors with alpha, as UpdateLayeredWindow requires.
         rgb = (arr[..., :3] * alpha // 255).astype(np.uint8)
         data = np.dstack([rgb[..., 2], rgb[..., 1], rgb[..., 0],
                           arr[..., 3].astype(np.uint8)]).tobytes()
@@ -146,8 +146,8 @@ class Orb:
         self._dist = np.sqrt(self._dx ** 2 + self._dy ** 2)
         self._theta = np.arctan2(self._dy, self._dx)
         self.state = "idle"
-        self.level = 0.0  # 0 = vilar, 1 = vaken (tonar mjukt mellan)
-        self.audio = 0.0  # mikrofonnivå 0..1, sätts från röst-tråden
+        self.level = 0.0  # 0 = resting, 1 = awake (fades softly between)
+        self.audio = 0.0  # microphone level 0..1, set from the voice thread
         self._audio_s = 0.0
         self.mix = np.array(PALETTES["idle"], np.float32)
         self._phase = 0.0
@@ -166,7 +166,7 @@ class Orb:
     # ---- animation ----
     def _tick(self):
         if self._surface.hdc is None:
-            return  # stängd
+            return  # closed
         now = time.time()
         dt, self._last = min(now - self._last, 0.25), now
         target = 0.0 if self.state == "idle" else 1.0
@@ -185,15 +185,15 @@ class Orb:
 
     def _render(self, t: float) -> np.ndarray:
         lv, ph = self.level, self._phase
-        # Radie: liten när den vilar, större när den är vaken, andas och följer rösten.
+        # Radius: small at rest, bigger when awake, breathes and follows your voice.
         r = (13 + 9 * lv) * (1 + (0.02 + 0.03 * lv) * math.sin(t * 2.2)) * (1 + 0.28 * self._audio_s)
         d, dx, dy = self._dist, self._dx, self._dy
-        # Den levande bubbelformen: kanten böljar mjukt runt om, mer när den är vaken.
+        # The living bubble shape: the edge wobbles softly all around, more when awake.
         wob = 0.03 + 0.06 * lv
         th = self._theta
         rr = r * (1 + wob * np.sin(6 * th + t * 1.3) + wob * 0.5 * np.sin(3 * th - t * 0.9))
 
-        # Färgerna inuti: tre mjuka fläckar som kretsar på olika banor.
+        # The colors inside: three soft blobs circling on different orbits.
         col = np.zeros((SIZE, SIZE, 3), np.float32)
         wsum = np.full((SIZE, SIZE), 1e-4, np.float32)
         for i, c in enumerate(self.mix):
@@ -206,19 +206,19 @@ class Orb:
         col /= wsum[..., None]
 
         u = np.clip(d / rr, 0, 1.2)
-        # Djup: mörkare mot kanten, ljus kant (randljus) och en mjuk glans uppe till vänster.
+        # Depth: darker toward the edge, a light rim and a soft gloss at the top left.
         col *= (1.0 - 0.28 * u ** 3)[..., None]
         rim = np.exp(-((u - 0.93) ** 2) / 0.004) * np.clip(-(dx + dy) / (r * 1.4) + 0.35, 0, 1)
         gl = np.exp(-(((dx + r * 0.3) / (r * 0.42)) ** 2 + ((dy + r * 0.42) / (r * 0.26)) ** 2))
         col += (rim * 110 + gl * 95)[..., None]
         np.clip(col, 0, 255, out=col)
 
-        body = np.clip(rr - d + 0.5, 0, 1)  # mjuk kant utan taggar
+        body = np.clip(rr - d + 0.5, 0, 1)  # soft edge without jaggies
         glow_c = self.mix.mean(axis=0)
         glow = np.exp(-np.clip(d - rr, 0, None) / (5 + 5 * lv)) * (0.28 + 0.32 * lv) * (1 - body)
-        glow *= np.clip(1 - d / (SIZE / 2 - 2), 0, 1) ** 2  # tona ut innan fönsterkanten
+        glow *= np.clip(1 - d / (SIZE / 2 - 2), 0, 1) ** 2  # fade out before the window edge
 
-        opacity = 0.38 + 0.62 * lv  # svagt genomskinlig i vila
+        opacity = 0.38 + 0.62 * lv  # faintly translucent at rest
         a = (body + glow) * opacity
         rgb = (col * body[..., None] + glow_c * glow[..., None]) / np.maximum(body + glow, 1e-4)[..., None]
         out = np.empty((SIZE, SIZE, 4), np.uint8)

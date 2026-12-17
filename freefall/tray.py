@@ -1,12 +1,11 @@
-"""Ikon i aktivitetsfältet (vid klockan) och start med Windows.
+"""Tray icon (by the clock) and starting with Windows.
 
-Högerklicka på den lilla himmelsbubblan för att pausa mikrofonen, slå på eller av
-alltid-lyssna-läget, öppna minnet, välja om Fritt fall ska starta när du loggar in,
-eller avsluta.
+Right-click the little sky bubble to pause the microphone, turn always-listen on or off,
+open the memory file, choose whether Freefall starts when you log in, or quit.
 
-Autostarten är ett värde under HKCU\\...\\CurrentVersion\\Run som startar Fritt fall
-utan konsolfönster (pythonw) med samma inställningar som du startade det med nu.
-Utskrifterna hamnar då i ~/.fritt-fall/fritt-fall.log.
+Autostart is a value under HKCU\\...\\CurrentVersion\\Run that starts Freefall without a
+console window (pythonw) with the same options you started it with now. Output then goes
+to the log file in the data folder.
 """
 
 from __future__ import annotations
@@ -21,11 +20,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .paths import DATA_DIR, LOG_FILE
+
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_NAME = "Fritt fall"
-HOME = Path.home() / ".fritt-fall"
-LAUNCHER = HOME / "starta-dold.pyw"
-LOG_FILE = HOME / "fritt-fall.log"
+RUN_NAME = "Freefall"
+OLD_RUN_NAME = "Fritt fall"
+LAUNCHER = DATA_DIR / "start-hidden.pyw"
 PROJECT = Path(__file__).resolve().parent.parent
 
 
@@ -37,23 +37,23 @@ def _pythonw() -> str:
 
 
 def autostart_command(args: list[str]) -> str:
-    args = [a for a in args if a != "--bakgrund"] + ["--bakgrund"]
+    args = [a for a in args if a not in ("--background", "--bakgrund")] + ["--background"]
     return f'"{_pythonw()}" -X utf8 "{LAUNCHER}" ' + subprocess.list2cmdline(args)
 
 
 def write_launcher(project: Path = PROJECT):
-    """Ett litet startskript, eftersom Run-nyckeln inte kan välja arbetsmapp."""
-    HOME.mkdir(parents=True, exist_ok=True)
+    """A tiny start script, because the Run key can't choose a working folder."""
+    LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
     LAUNCHER.write_text(
-        "# Startar Fritt fall utan konsolfönster (skapad av Fritt fall för autostart).\n"
+        "# Starts Freefall without a console window (written by Freefall for autostart).\n"
         "import os, runpy, sys\n"
         f"project = {str(project)!r}\n"
         "if not os.path.isdir(project):\n"
-        "    sys.exit(0)  # projektmappen finns inte längre\n"
+        "    sys.exit(0)  # the project folder no longer exists\n"
         "os.chdir(project)\n"
         "sys.path.insert(0, project)\n"
-        "sys.argv[0] = 'fritt_fall'\n"
-        "runpy.run_module('fritt_fall', run_name='__main__', alter_sys=True)\n",
+        "sys.argv[0] = 'freefall'\n"
+        "runpy.run_module('freefall', run_name='__main__', alter_sys=True)\n",
         encoding="utf-8")
 
 
@@ -68,26 +68,26 @@ def autostart_enabled(key_path: str = RUN_KEY) -> bool:
 
 def set_autostart(on: bool, args: list[str], key_path: str = RUN_KEY):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as k:
+        for name in (OLD_RUN_NAME,) + (() if on else (RUN_NAME,)):
+            try:
+                winreg.DeleteValue(k, name)
+            except FileNotFoundError:
+                pass
         if on:
             write_launcher()
             winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, autostart_command(args))
-        else:
-            try:
-                winreg.DeleteValue(k, RUN_NAME)
-            except FileNotFoundError:
-                pass
 
 
 def log_to_file():
-    """Utan konsol (pythonw) finns ingen stdout: skriv till en loggfil i stället."""
-    HOME.mkdir(parents=True, exist_ok=True)
+    """Without a console (pythonw) there is no stdout: write to a log file instead."""
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     f = open(LOG_FILE, "w", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = f
 
 
-# ---- ikonen ----
+# ---- the icon ----
 def icon_image(size: int = 64, paused: bool = False) -> Image.Image:
-    """En liten himmelsbubbla: blå till vit, som orben."""
+    """A small sky bubble: blue to white, like the orb (grey when the microphone is paused)."""
     y, x = np.mgrid[0:size, 0:size].astype(np.float32)
     c = (size - 1) / 2
     r = size * 0.44
@@ -110,22 +110,22 @@ class Tray:
         self.voice, self.agent, self.on_quit, self.args = voice, agent, on_quit, args
         M = pystray.MenuItem
         items = [
-            M("Fritt fall", None, enabled=False),
+            M("Freefall", None, enabled=False),
             pystray.Menu.SEPARATOR,
         ]
         if voice is not None:
             items += [
-                M("Pausa mikrofonen", self._toggle_pause, checked=lambda _: self.voice.paused),
-                M("Lyssna alltid", self._toggle_always, checked=lambda _: self.voice.always),
+                M("Pause microphone", self._toggle_pause, checked=lambda _: self.voice.paused),
+                M("Always listen", self._toggle_always, checked=lambda _: self.voice.always),
             ]
         items += [
-            M("Ny konversation", lambda: self._new()),
-            M("Öppna minnet", lambda: self._open_memory()),
-            M("Starta med Windows", self._toggle_autostart, checked=lambda _: autostart_enabled()),
+            M("New conversation", lambda: self._new()),
+            M("Open memory", lambda: self._open_memory()),
+            M("Start with Windows", self._toggle_autostart, checked=lambda _: autostart_enabled()),
             pystray.Menu.SEPARATOR,
-            M("Avsluta", lambda: self._quit()),
+            M("Quit", lambda: self._quit()),
         ]
-        self.icon = pystray.Icon("fritt-fall", icon_image(), "Fritt fall", pystray.Menu(*items))
+        self.icon = pystray.Icon("freefall", icon_image(), "Freefall", pystray.Menu(*items))
 
     def start(self):
         threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
@@ -139,29 +139,30 @@ class Tray:
     def _toggle_pause(self, *_):
         self.voice.set_paused(not self.voice.paused)
         self.icon.icon = icon_image(paused=self.voice.paused)
-        self.icon.title = "Fritt fall (mikrofonen pausad)" if self.voice.paused else "Fritt fall"
+        self.icon.title = "Freefall (microphone paused)" if self.voice.paused else "Freefall"
 
     def _toggle_always(self, *_):
         self.voice.set_always(not self.voice.always)
 
     def _new(self):
         self.agent.reset()
-        print("[fritt fall] Sammanhanget är rensat.")
+        print("[freefall] Context cleared.")
 
     def _open_memory(self):
-        from .memory import HEADER, MEMORY_FILE
-        if not MEMORY_FILE.exists():
-            MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            MEMORY_FILE.write_text(HEADER, encoding="utf-8")
-        os.startfile(MEMORY_FILE)
+        from .memory import HEADER, memory_path
+        path = memory_path()
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(HEADER, encoding="utf-8")
+        os.startfile(path)
 
     def _toggle_autostart(self, *_):
         on = not autostart_enabled()
         try:
             set_autostart(on, self.args)
-            print("[fritt fall] Startar med Windows: " + ("ja." if on else "nej."))
+            print("[freefall] Start with Windows: " + ("on." if on else "off."))
         except OSError as e:
-            print(f"[fritt fall] Kunde inte ändra autostart: {e}")
+            print(f"[freefall] Could not change autostart: {e}")
 
     def _quit(self):
         self.stop()

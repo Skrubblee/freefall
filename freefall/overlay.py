@@ -1,12 +1,12 @@
-"""Overlay: ett genomskinligt lager över hela skärmen som visar vad agenten gör.
+"""Overlay: a transparent layer over the whole screen that shows what the agent is doing.
 
-- Statusrad högst upp (lyssnar / tänker / klickar / klar)
-- Fritt falls egen muspekare som glider dit den ska klicka
-- Rutor med etiketter när den pekar ut något
-- Nedräkning innan känsliga åtgärder
+- The orb and status bubble at the top (listening / thinking / clicking / done)
+- Freefall's own mouse pointer that glides to where it will click
+- Boxes with labels when it points something out
+- A countdown before sensitive actions
 
-Fönstret går att klicka igenom och syns inte i skärmbilderna som skickas till
-modellen (WDA_EXCLUDEFROMCAPTURE), så det stör varken dig eller agenten.
+The window is click-through and doesn't show up in the screenshots sent to
+the model (WDA_EXCLUDEFROMCAPTURE), so it bothers neither you nor the agent.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import ctypes
 import queue
 import tkinter as tk
 
-KEY = "#010203"  # färgen som blir genomskinlig
+KEY = "#010203"  # the color that becomes transparent
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
 WS_EX_TRANSPARENT = 0x00000020
@@ -41,8 +41,8 @@ class _Rect:
 
 class Overlay:
     def __init__(self, left: int, top: int, width: int, height: int, primary=None):
-        """left/top/width/height: hela skrivbordet (alla skärmar).
-        primary: huvudskärmen (där orben sitter); den är också aktiv från början."""
+        """left/top/width/height: the whole desktop (all screens).
+        primary: the primary screen (where the orb sits); it is also active at the start."""
         self.left, self.top, self.width, self.height = left, top, width, height
         self.primary = primary or _Rect(left, top, width, height)
         self.screen = self.primary
@@ -70,7 +70,7 @@ class Overlay:
         self._status_job = None
         self._orb_job = None
         self._countdown: list[int] = []
-        self.status("Fritt fall startar…", "idle")
+        self.status("Freefall is starting…", "idle")
         self.root.after(30, self._pump)
 
     def _make_click_through(self):
@@ -81,10 +81,10 @@ class Overlay:
             hwnd, GWL_EXSTYLE,
             style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         )
-        # Döljer overlayn från skärminspelning (Windows 10 2004 och senare).
+        # Hides the overlay from screen capture (Windows 10 2004 and later).
         user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
 
-    # ---- trådsäkert API: anropas från andra trådar ----
+    # ---- thread-safe API: called from other threads ----
     def post(self, *event):
         self.q.put(event)
 
@@ -95,11 +95,11 @@ class Overlay:
         self.post("active", on)
 
     def set_screen(self, mon):
-        """Kommer ihåg vilken skärm agenten jobbar på (nedräkningen visas där)."""
+        """Remembers which screen the agent works on (the countdown is shown there)."""
         self.post("set_screen", mon)
 
     def ripple(self, sx: int, sy: int):
-        """Klickring vid (sx, sy), ritad av Fritt falls egen pekare."""
+        """A click ring at (sx, sy), drawn by Freefall's own pointer."""
         self.post("ripple", sx, sy)
 
     def cursor_glide(self, sx: int, sy: int, seconds: float, start=None):
@@ -109,7 +109,7 @@ class Overlay:
         self.post("cursor_set", sx, sy)
 
     def level(self, value: float):
-        """Mikrofonnivå 0..1 (orben växer med rösten). Anropas ofta, så ingen kö."""
+        """Microphone level 0..1 (the orb grows with your voice). Called often, so no queue."""
         self.orb.audio = value
 
     def annotate(self, sx: int, sy: int, sw: int, sh: int, label: str, seconds: float = 4):
@@ -127,7 +127,7 @@ class Overlay:
     def run(self):
         self.root.mainloop()
 
-    # ---- ritning (bara i tk-tråden) ----
+    # ---- drawing (only in the tk thread) ----
     def _pump(self):
         while not self._closed:
             try:
@@ -136,8 +136,8 @@ class Overlay:
                 break
             try:
                 getattr(self, "_on_" + ev[0])(*ev[1:])
-            except Exception as e:  # en trasig händelse får aldrig stoppa overlayn
-                print(f"[overlay] Fel vid {ev[0]}: {e}")
+            except Exception as e:  # a broken event must never stop the overlay
+                print(f"[overlay] Error in {ev[0]}: {e}")
         if not self._closed:
             self.root.after(10, self._pump)
 
@@ -149,11 +149,11 @@ class Overlay:
         self.root.destroy()
 
     def _on_status(self, text: str | None, state: str, sub: str | None = None):
-        """Orben visar tillståndet; bubblan under den syns bara en stund när något händer.
-        text=None byter bara orbens läge. Både orben och bubblan har egna timers som
-        alltid går ut, så inget kan fastna på skärmen."""
+        """The orb shows the state; the bubble under it only shows for a while when something happens.
+        text=None only changes the orb's state. Both the orb and the bubble have their own timers
+        that always expire, so nothing can get stuck on the screen."""
         self.orb.set_state(state)
-        # Orben: tillbaka till osynlig vila efter en stund (längre medan agenten jobbar).
+        # The orb: back to rest after a while (longer while the agent works).
         if self._orb_job:
             self.root.after_cancel(self._orb_job)
         orb_delay = {"thinking": 60000, "acting": 60000, "listening": 9000}.get(state, 4000)
@@ -165,14 +165,14 @@ class Overlay:
             self._status_job = None
         text = " ".join(text.split())
         if sub is None and " – " in text and len(text) <= 80:
-            # "Stoppad – du har kontrollen" blir rubrik + undertext.
+            # "Stopped – you're in control" becomes a title + subtitle.
             text, sub = text.split(" – ", 1)
             sub = sub[:1].upper() + sub[1:]
         if not text:
             self.bubble.hide()
             return
         self.bubble.show(text, state, sub)
-        # Bubblan: läs-tid efter längd; under ett pågående arbete står den tills nästa steg.
+        # The bubble: reading time by length; during ongoing work it stays until the next step.
         read = 2500 + 45 * len(text + (sub or ""))
         delay = 30000 if state in ("thinking", "acting") else min(max(read, 3000), 9000)
         self._status_job = self.root.after(delay, self._bubble_rest)
@@ -190,7 +190,7 @@ class Overlay:
         self._on_active(self._is_active)
 
     def _on_active(self, on: bool):
-        # Ingen ram runt skärmen längre: orben visar redan när agenten jobbar.
+        # No frame around the screen anymore: the orb already shows when the agent works.
         self._is_active = on
         if not on:
             self.cursor.finish()
@@ -229,7 +229,7 @@ class Overlay:
             self._countdown = []
             if n <= 0:
                 return
-            msg = f"{text}\nKör om {n} s – rör musen eller tryck Esc två gånger för att avbryta"
+            msg = f"{text}\nGoing ahead in {n} s – move the mouse or press Esc twice to cancel"
             t = self.c.create_text(cx, cy, text=msg, fill="#ffffff", justify="center",
                                    font=("Segoe UI", 16, "bold"))
             x0, y0, x1, y1 = self.c.bbox(t)
