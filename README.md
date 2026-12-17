@@ -34,7 +34,7 @@ Med **Dexter** som snabba händer för musen:
 | Säg **"Hej Claude"** och sedan kommandot | Röstkommando. Säger du bara "Hej Claude" lyssnar den i 6 sekunder |
 | Prata inom **5 s** efter att Claude gjort klart | Följdkommando utan "Hej Claude" (`--lyssna-efter 0` stänger av) |
 | Säg **"Hej Claude, lyssna alltid"** (eller `alltid` i konsolen, eller starta med `--alltid-lyssna`) | Alltid-lyssna-läget: inget väckningsord behövs. Den reagerar bara när du pratar *med* den, inte när du pratar med någon annan eller när en video låter. Av: "sluta lyssna hela tiden" |
-| Håll in **höger Ctrl** och prata, släpp | Röstkommando utan väckningsord (Whisper körs lokalt, ljudet lämnar inte datorn) |
+| Håll in **vänster Alt** (eller höger Ctrl) och prata, släpp | Röstkommando utan väckningsord (Whisper körs lokalt, ljudet lämnar inte datorn) |
 | Skriv i konsolen + Enter | Textkommando |
 | Prata eller skriv medan den jobbar | Rättar eller ändrar uppgiften direkt |
 | **Rör musen** | Du tar över, agenten stannar |

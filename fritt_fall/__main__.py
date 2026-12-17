@@ -2,7 +2,7 @@
 
 Styrning:
   Säg "Hej Claude, <kommando>"     → röstkommando (mikrofonen lyssnar lokalt)
-  Håll in höger Ctrl och prata    → röstkommando (släpp när du pratat klart)
+  Håll in vänster Alt (el. höger Ctrl) → röstkommando (släpp när du pratat klart)
   "Hej Claude, lyssna alltid"      → inget väckningsord behövs; den svarar bara när
                                      du pratar med den (av: "sluta lyssna hela tiden")
   Skriv i konsolen + Enter         → textkommando
@@ -66,7 +66,7 @@ def main():
     ap.add_argument("--dexter", action="store_true",
                     help="låt Dexter-1 (lokal modell på grafikkortet) sköta musen")
     ap.add_argument("--utan-vakeord", action="store_true",
-                    help='lyssna inte efter "Hej Claude" (bara höger Ctrl)')
+                    help='lyssna inte efter "Hej Claude" (bara vänster Alt eller höger Ctrl)')
     ap.add_argument("--alltid-lyssna", action="store_true",
                     help="lyssna hela tiden utan \"Hej Claude\"; reagerar bara när du pratar med den")
     ap.add_argument("--min-mus", action="store_true",
@@ -213,20 +213,34 @@ def main():
     last_esc = [0.0]
 
     real_key = is_user_key
+    ptt_keys = {keyboard.Key.ctrl_r, keyboard.Key.alt_l}
+    ptt_key = [None]  # knappen som hålls in just nu för att prata
+    kb = keyboard.Controller()
 
     def on_press(key, injected=False):
         if not real_key(injected):
             return
-        if key == keyboard.Key.ctrl_r and voice:
-            voice.start()
-        elif key == keyboard.Key.esc:
+        if key in ptt_keys and voice:
+            if ptt_key[0] is None:  # inte vid tangentrepetition medan knappen hålls
+                ptt_key[0] = key
+                if key == keyboard.Key.alt_l:
+                    # Ett ensamt Alt-tryck öppnar menyraden i Windows; en oanvänd tangent
+                    # (VK 0xE8) gör det till en kombination så att ingen meny öppnas.
+                    kb.tap(keyboard.KeyCode.from_vk(0xE8))
+                voice.start()
+            return
+        if ptt_key[0] is not None and voice:  # Alt+Tab, Ctrl+C …: ett kortkommando, inte prat
+            ptt_key[0] = None
+            voice.cancel()
+        if key == keyboard.Key.esc:
             now = time.time()
             if now - last_esc[0] < 0.5:
                 stop("Nödstopp (Esc Esc).")
             last_esc[0] = now
 
     def on_release(key, injected=False):
-        if key == keyboard.Key.ctrl_r and voice and not injected:
+        if key == ptt_key[0] and voice and not injected:
+            ptt_key[0] = None
             voice.stop()
 
     keyboard.Listener(on_press=on_press, on_release=on_release, daemon=True).start()

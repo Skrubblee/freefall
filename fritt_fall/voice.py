@@ -1,4 +1,4 @@
-"""Röst: säg "Hej Claude" eller håll in höger Ctrl. Allt körs lokalt med Whisper.
+"""Röst: säg "Hej Claude" eller håll in vänster Alt (eller höger Ctrl). Allt körs lokalt med Whisper.
 
 Två sätt att prata:
 - Väckningsord: mikrofonen lyssnar hela tiden. När du pratar klipps talet ut
@@ -6,7 +6,7 @@ Två sätt att prata:
   "Hej Claude" blir ett kommando, allt annat kastas direkt.
   "Hej Claude, öppna YouTube"  → kommandot "öppna YouTube"
   "Hej Claude" … (paus) … "öppna YouTube"  → fungerar också
-- Tryck-för-att-prata: håll in höger Ctrl, prata, släpp.
+- Tryck-för-att-prata: håll in vänster Alt eller höger Ctrl, prata, släpp.
 - Alltid lyssna (valfritt): inget väckningsord behövs. Allt du säger tolkas och ett
   filter (intent.py) avgör om det var till Claude eller bara prat i rummet.
 
@@ -162,6 +162,7 @@ class Voice:
         self._ready = threading.Event()
         self._segmenter = Segmenter(self._on_segment)
         self._stream: sd.InputStream | None = None
+        self._last_audio = time.monotonic()  # när mikrofonen senast gav ljud
         threading.Thread(target=self._load, name="whisper-load", daemon=True).start()
         threading.Thread(target=self._worker, name="whisper", daemon=True).start()
 
@@ -186,16 +187,13 @@ class Voice:
             self.on_status("Röst avstängd – skriv kommandon i konsolen", "error")
             return
         print(f"[röst] Whisper '{self.model_size}' redo på {self.device}.")
-        try:
-            self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-                                          blocksize=BLOCK, callback=self._audio)
-            self._stream.start()
-        except Exception as e:
-            print(f"[röst] Kunde inte öppna mikrofonen: {e}")
+        if not self._open_stream():
             self.on_status("Hittar ingen mikrofon", "error")
+        threading.Thread(target=self._watch_stream, name="mikrofon-vakt", daemon=True).start()
+        if self._stream is None:
             return
-        hint = 'Säg "Hej Claude …" eller håll in höger Ctrl' if self.wake_word \
-            else "Håll in höger Ctrl och prata"
+        hint = 'Säg "Hej Claude …" eller håll in vänster Alt' if self.wake_word \
+            else "Håll in vänster Alt och prata"
         self.on_status(f"Redo – {hint}", "idle")
         if self._want_always:
             self.set_always(True)
@@ -224,8 +222,8 @@ class Voice:
         self.paused = on
         self._segmenter.reset()
         if on:
-            print("[röst] Mikrofonen är pausad. Håll in höger Ctrl för att prata ändå.")
-            self.on_status("Mikrofonen är pausad", "idle", "Håll in höger Ctrl för att prata")
+            print("[röst] Mikrofonen är pausad. Håll in vänster Alt för att prata ändå.")
+            self.on_status("Mikrofonen är pausad", "idle", "Håll in vänster Alt för att prata")
         else:
             print("[röst] Lyssnar igen.")
             self.on_status("Lyssnar igen", "listening" if self.always else "idle")
@@ -235,9 +233,57 @@ class Voice:
         return self.model is not None
 
     # ---- ljudström ----
+    def _open_stream(self, reinit: bool = False, quiet: bool = False) -> bool:
+        """Öppnar standardmikrofonen. reinit: läs om ljudenheterna först (efter viloläge eller
+        när en mikrofon kopplats in eller ur får de nya nummer i Windows)."""
+        old, self._stream = self._stream, None
+        if old is not None:
+            try:
+                old.abort()
+                old.close()
+            except Exception:
+                pass
+        try:
+            if reinit:
+                sd._terminate()  # PortAudio läser bara enhetslistan när den startas
+                sd._initialize()
+            self._segmenter.reset()
+            self._last_audio = time.monotonic()
+            self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                          blocksize=BLOCK, callback=self._audio)
+            self._stream.start()
+            return True
+        except Exception as e:
+            self._stream = None
+            if not quiet:
+                print(f"[röst] Kunde inte öppna mikrofonen: {e}")
+            return False
+
+    def _check_stream(self) -> bool:
+        """Ljudet ska komma var 30:e ms. Har det tystnat helt (viloläge, mikrofonen bytt)
+        öppnas mikrofonen igen. Returnerar True om den öppnades om."""
+        if time.monotonic() - self._last_audio < 3.0:
+            return False
+        was_open = self._stream is not None  # utan mikrofon: försök tyst igen tills en dyker upp
+        if was_open:
+            print("[röst] Mikrofonen gav inget ljud (t.ex. efter viloläge) – öppnar den igen.")
+        if self._open_stream(reinit=True, quiet=not was_open):
+            print(f"[röst] Mikrofonen är igång igen: {sd.query_devices(kind='input')['name']}")
+            self.on_status("Mikrofonen är igång igen", "idle")
+        return True
+
+    def _watch_stream(self):
+        while True:
+            time.sleep(2.0)
+            try:
+                self._check_stream()
+            except Exception as e:  # vakten får aldrig dö
+                print(f"[röst] Mikrofonvakten: {e}")
+
     def _audio(self, indata, frames, t, status):
+        self._last_audio = time.monotonic()  # först: en pausad mikrofon lever också (vakten)
         if self.paused and not self._ptt:
-            return  # mikrofonen är pausad (höger Ctrl fungerar ändå)
+            return  # mikrofonen är pausad (prata-knappen fungerar ändå)
         block = indata[:, 0].copy()
         if self.on_level:  # låt orben följa rösten
             self.on_level(min(1.0, float(np.sqrt(np.mean(block * block))) / 0.06))
@@ -276,6 +322,13 @@ class Voice:
             return
         self._jobs.append(("ptt", audio, time.time()))
         self._job_event.set()
+
+    def cancel(self):
+        """Prata-knappen blev ett kortkommando (Alt+Tab …): släng inspelningen."""
+        if self._ptt:
+            self._ptt = False
+            self._ptt_chunks = []
+            self.on_status("", "idle")
 
     def follow_up(self, seconds: float = 5.0):
         """Efter att Claude gjort klart: lyssna en stund till utan "Hej Claude"."""
@@ -374,7 +427,7 @@ class Voice:
         elif text and time.time() < self._ignored_hint_until:
             # Strax efter ett väckningsord: säg till i stället för att tiga.
             print(f"[röst] Ignorerat (säg \"Hej Claude\" först): {text!r}")
-            self.on_status("Hörde dig", "hint", 'Börja med "Hej Claude" – eller håll in höger Ctrl')
+            self.on_status("Hörde dig", "hint", 'Börja med "Hej Claude" – eller håll in vänster Alt')
         # Annat tal ignoreras helt (det är inte riktat till Claude).
 
 
