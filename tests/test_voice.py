@@ -46,6 +46,11 @@ assert v._open_stream() and len(opened) == 1
 assert not v._check_stream()  # ljudet kom nyss: inget händer
 v._last_audio = time.monotonic() - 10  # inget ljud på 10 s
 assert v._check_stream() and len(opened) == 2 and opened[0].closed and v._stream is opened[1]
+# En pausad mikrofon ger fortfarande ljud: vakten får inte öppna om den.
+import numpy as np
+v.paused, v._ptt, v._last_audio = True, False, 0.0
+v._audio(np.zeros((480, 1), np.float32), 480, None, None)
+assert not v._check_stream() and len(opened) == 2
 # Återställ: sounddevice anropar _terminate i en loop när Python avslutas.
 V.sd.InputStream, V.sd._terminate, V.sd._initialize, V.sd.query_devices = real
 print("ok")
