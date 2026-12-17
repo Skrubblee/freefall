@@ -1,7 +1,7 @@
-"""Freefall's own mouse pointer: a sky-blue pointer with a name tag that glides to where the agent will click.
+"""Skyhand's own mouse pointer: a sky-blue pointer with a name tag that glides to where the agent will click.
 
 Windows only has one real mouse pointer. This pointer is a separate transparent window
-that shows where Freefall is working, while your real pointer stays where you left it.
+that shows where Skyhand is working, while your real pointer stays where you left it.
 Right at a click the real pointer jumps there, clicks and jumps back
 (see actions.Executor). The window is click-through and doesn't show up in the screenshots.
 """

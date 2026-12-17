@@ -1,13 +1,13 @@
 ﻿<#
 .SYNOPSIS
-    Installs Freefall on Windows: Python environment, Whisper, and (optionally) Dexter.
+    Installs Skyhand on Windows: Python environment, Whisper, and (optionally) Dexter.
 
 .DESCRIPTION
     Run from the repo folder:
         powershell -ExecutionPolicy Bypass -File .\install.ps1
     Add -Dexter for the optional local Dexter-1 pointer model (NVIDIA GPU, ~6 GB download).
 
-    Everything goes into %USERPROFILE%\.freefall (or $env:FREEFALL_HOME). Nothing is
+    Everything goes into %USERPROFILE%\.skyhand (or $env:SKYHAND_HOME). Nothing is
     installed system-wide except uv and Claude Code, and only after you agree.
 #>
 param(
@@ -29,18 +29,23 @@ function Ask($question) {
     return ($a -eq '' -or $a -match '^[yYjJ]')
 }
 
-# Same rule as freefall/paths.py: keep using an older .fritt-fall install if there is one.
-if ($env:FREEFALL_HOME) { $Data = $env:FREEFALL_HOME }
+# Same rule as skyhand/paths.py: keep using an older .freefall or .fritt-fall install if there is one.
+if ($env:SKYHAND_HOME) { $Data = $env:SKYHAND_HOME }
+elseif ($env:FREEFALL_HOME) { $Data = $env:FREEFALL_HOME }
 else {
-    $Data = Join-Path $env:USERPROFILE '.freefall'
-    $Old = Join-Path $env:USERPROFILE '.fritt-fall'
-    if ((Test-Path "$Old\venv") -and -not (Test-Path "$Data\venv")) { $Data = $Old }
+    $Data = Join-Path $env:USERPROFILE '.skyhand'
+    if (-not (Test-Path "$Data\venv")) {
+        foreach ($n in '.freefall', '.fritt-fall') {
+            $Old = Join-Path $env:USERPROFILE $n
+            if (Test-Path "$Old\venv") { $Data = $Old; break }
+        }
+    }
 }
 New-Item -ItemType Directory -Force $Data | Out-Null
 $Venv = Join-Path $Data 'venv'
 $Py = Join-Path $Venv 'Scripts\python.exe'
 
-Write-Host "Freefall installer" -ForegroundColor White
+Write-Host "Skyhand installer" -ForegroundColor White
 Write-Host "Data folder: $Data"
 
 # ---- uv (fast Python installer; also fetches Python itself) ----
@@ -59,7 +64,7 @@ Step 'Python 3.12 environment'
 if (-not (Test-Path $Py)) { & uv venv --python 3.12 $Venv; if ($LASTEXITCODE) { throw 'uv venv failed' } }
 Ok $Venv
 
-Step 'Installing Freefall dependencies (Whisper, CUDA libraries, ...)'
+Step 'Installing Skyhand dependencies (Whisper, CUDA libraries, ...)'
 & uv pip install --python $Py -r (Join-Path $Repo 'requirements.txt')
 if ($LASTEXITCODE) { throw 'Installing the requirements failed' }
 Ok 'Done'
@@ -71,7 +76,7 @@ if (-not $claude -and -not (Test-Path "$env:USERPROFILE\.local\bin\claude.exe"))
     if (Ask 'Claude Code is not installed. Install it now with the official installer?') {
         powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"
     } else {
-        Write-Host '    Skipped. Freefall needs Claude Code (or --engine api with an API key).' -ForegroundColor Yellow
+        Write-Host '    Skipped. Skyhand needs Claude Code (or --engine api with an API key).' -ForegroundColor Yellow
     }
 }
 else { Ok 'Found' }
@@ -102,16 +107,16 @@ if ($Dexter) {
 if (-not $NoLogin) {
     Step 'Claude login'
     Push-Location $Repo
-    $status = & $Py -X utf8 -c "from freefall.subscription import auth_status, find_claude, DEFAULT_CONFIG_DIR as d; import json; print(json.dumps(auth_status(find_claude(), d)))" 2>$null
+    $status = & $Py -X utf8 -c "from skyhand.subscription import auth_status, find_claude, DEFAULT_CONFIG_DIR as d; import json; print(json.dumps(auth_status(find_claude(), d)))" 2>$null
     try {
         if ($status -match '"loggedIn": true') { Ok 'Already logged in' }
         else {
-            Write-Host '    A browser opens. Pick the Claude account Freefall should use.'
-            & $Py -X utf8 -m freefall --login
+            Write-Host '    A browser opens. Pick the Claude account Skyhand should use.'
+            & $Py -X utf8 -m skyhand --login
         }
     } finally { Pop-Location }
 }
 
-Write-Host "`nAll set. Start Freefall with:" -ForegroundColor Green
+Write-Host "`nAll set. Start Skyhand with:" -ForegroundColor Green
 Write-Host "    .\start.bat"
 Write-Host "Say ""Hey Claude, ..."" or hold left Alt and talk. Swedish: .\start.bat --language sv"

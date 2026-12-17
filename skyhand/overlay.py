@@ -1,7 +1,7 @@
 """Overlay: a transparent layer over the whole screen that shows what the agent is doing.
 
 - The orb and status bubble at the top (listening / thinking / clicking / done)
-- Freefall's own mouse pointer that glides to where it will click
+- Skyhand's own mouse pointer that glides to where it will click
 - Boxes with labels when it points something out
 - A countdown before sensitive actions
 
@@ -71,7 +71,7 @@ class Overlay:
         self._status_items: list[int] = []
         self._status_job = None
         self._orb_job = None
-        self.status("Freefall is starting…", "idle")
+        self.status("Skyhand is starting…", "idle")
         self.root.after(30, self._pump)
 
     def _make_click_through(self):
@@ -100,7 +100,7 @@ class Overlay:
         self.post("set_screen", mon)
 
     def ripple(self, sx: int, sy: int):
-        """A click ring at (sx, sy), drawn by Freefall's own pointer."""
+        """A click ring at (sx, sy), drawn by Skyhand's own pointer."""
         self.post("ripple", sx, sy)
 
     def cursor_glide(self, sx: int, sy: int, seconds: float, start=None):

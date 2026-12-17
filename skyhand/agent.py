@@ -22,7 +22,7 @@ from .actions import Executor, Stopped
 from .overlay import Overlay
 from .screen import ScreenStream
 
-SYSTEM = """You are Freefall, a voice- and text-controlled agent that operates the user's Windows computer in real time with the mouse and keyboard.
+SYSTEM = """You are Skyhand, a voice- and text-controlled agent that operates the user's Windows computer in real time with the mouse and keyboard.
 
 How you work:
 - You see the screen as a stream of frames. After every turn you automatically get the latest frame, so you rarely need to ask for a screenshot yourself.
@@ -190,27 +190,27 @@ class Agent:
                 self.overlay.status("Reached the step limit – tell me if I should continue", "error")
         except Stopped:
             self.overlay.status("Stopped – you're in control", "stopped")
-            print("[freefall] Stopped.")
+            print("[skyhand] Stopped.")
         except anthropic.AuthenticationError:
             self.overlay.status("No valid Anthropic login – see the console", "error")
-            print("[freefall] No credentials. Run `ant auth login` or set ANTHROPIC_API_KEY.")
+            print("[skyhand] No credentials. Run `ant auth login` or set ANTHROPIC_API_KEY.")
         except anthropic.RateLimitError as e:
             self.overlay.status("Too many requests right now – wait a moment", "error")
-            print(f"[freefall] Rate limit: {e}")
+            print(f"[skyhand] Rate limit: {e}")
         except anthropic.APIStatusError as e:
             self.overlay.status(f"API error {e.status_code} – see the console", "error")
-            print(f"[freefall] API error {e.status_code}: {e.message}")
+            print(f"[skyhand] API error {e.status_code}: {e.message}")
             self.reset()
         except anthropic.APIConnectionError as e:
             self.overlay.status("Can't reach the API", "error")
-            print(f"[freefall] Connection error: {e}")
+            print(f"[skyhand] Connection error: {e}")
         finally:
             self.running = False
             self.executor.release_all()
             self.executor.finish_task()
             self.overlay.active(False)
             self.overlay.clear_countdown()
-            print(f"[freefall] The task took {time.perf_counter() - t0:.1f} s.")
+            print(f"[skyhand] The task took {time.perf_counter() - t0:.1f} s.")
 
     def _params(self) -> dict:
         p = dict(
@@ -260,7 +260,7 @@ class Agent:
         except anthropic.RateLimitError:
             if not self.fast:
                 raise
-            print("[freefall] Fast mode is rate limited right now, running at normal speed.")
+            print("[skyhand] Fast mode is rate limited right now, running at normal speed.")
             self.fast = False
             return False
 
@@ -330,11 +330,11 @@ class Agent:
         except Stopped:
             raise
         except Exception as e:
-            print(f"[freefall] The action {block.name} failed: {e}")
+            print(f"[skyhand] The action {block.name} failed: {e}")
             return {**base, "is_error": True, "content": f"Error: {e}"}, True
 
     def _confirm(self, description: str) -> str:
-        print(f"[freefall] Sensitive action: {description} (cancel: move the mouse or Esc Esc)")
+        print(f"[skyhand] Sensitive action: {description} (cancel: move the mouse or Esc Esc)")
         self.overlay.countdown(self.confirm_seconds, description)
         if self.stop_event.wait(self.confirm_seconds):
             raise Stopped()
@@ -343,7 +343,7 @@ class Agent:
 
     def _switch_screen(self, inp: dict) -> list:
         if self.screen.set_screen(int(inp["screen"])):
-            print(f"[freefall] Switching to {self.screen.describe()}.")
+            print(f"[skyhand] Switching to {self.screen.describe()}.")
             self.overlay.set_screen(self.screen.active)  # set_screen already waited for a new frame
         text = {"type": "text", "text": f"Active: {self.screen.describe()}."}
         if inp.get("overview"):

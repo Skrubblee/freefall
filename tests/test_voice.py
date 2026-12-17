@@ -1,5 +1,5 @@
-"""Run: python -m tests.test_voice (from the repo root, in the Freefall venv)."""
-from freefall.voice import parse_wake
+"""Run: python -m tests.test_voice (from the repo root, in the Skyhand venv)."""
+from skyhand.voice import parse_wake
 
 assert parse_wake("Hej Claude, öppna YouTube") == (True, "öppna YouTube")
 assert parse_wake("Okej, hej Claude pausa") == (True, "pausa")
@@ -11,7 +11,7 @@ assert parse_wake("Han säger hej Claude hela tiden") == (False, "")
 assert parse_wake("öppna YouTube") == (False, "")
 print("ok")
 
-from freefall.intent import is_noise
+from skyhand.intent import is_noise
 
 # Made-up captions Whisper hears in silence never become commands.
 assert is_noise("Tack till elever och personer som hjälpte med videon.")
@@ -21,7 +21,7 @@ assert not is_noise("öppna youtube")
 print("ok")
 
 import time
-from freefall import voice as V
+from skyhand import voice as V
 
 # The mic watchdog: a stream that stopped giving audio (sleep) is reopened, a live one is left alone.
 opened = []
@@ -55,7 +55,7 @@ assert not v._check_stream() and len(opened) == 2
 V.sd.InputStream, V.sd._terminate, V.sd._initialize, V.sd.query_devices = real
 print("ok")
 
-from freefall import lang
+from skyhand import lang
 
 # English wake word.
 lang.set_language("en")

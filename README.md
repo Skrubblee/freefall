@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Freefall: talk to your PC. It watches the screen and uses the real mouse and keyboard." width="100%">
+  <img src="docs/banner.png" alt="Skyhand: talk to your PC. It watches the screen and uses the real mouse and keyboard." width="100%">
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22C55E"></a>
 </p>
 
-**Freefall** is a voice assistant that actually uses your computer. Say *"Hey Claude, open YouTube and play the latest video from my subscriptions"* and watch a little sky-blue pointer glide across the screen, click, type and scroll, just like a person would. Your own mouse stays where you left it, and the moment you touch it, you're back in control.
+**Skyhand** is a voice assistant that actually uses your computer. Say *"Hey Claude, open YouTube and play the latest video from my subscriptions"* and watch a little sky-blue pointer glide across the screen, click, type and scroll, just like a person would. Your own mouse stays where you left it, and the moment you touch it, you're back in control.
 
 - 🎙️ **Hands-free.** Wake word, push to talk, or an always-listening mode that only reacts when you're talking *to* it.
 - 🖱️ **Real mouse and keyboard.** No hidden APIs or scripts: every step is a visible click or key press you can follow and interrupt.
@@ -26,12 +26,12 @@
 You need Windows 10/11, a microphone and a [Claude](https://claude.ai) Pro or Max plan. An NVIDIA GPU makes speech recognition fast (it also runs on the CPU, just slower).
 
 ```powershell
-git clone https://github.com/Skrubblee/freefall.git
-cd freefall
+git clone https://github.com/Skrubblee/skyhand.git
+cd skyhand
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The installer sets up everything in `%USERPROFILE%\.freefall` (Python 3.12 via [uv](https://docs.astral.sh/uv/), Whisper and the CUDA libraries), offers to install [Claude Code](https://claude.com/claude-code) if it's missing, and opens the browser so you can log in. Freefall keeps its own login, separate from your normal Claude Code.
+The installer sets up everything in `%USERPROFILE%\.skyhand` (Python 3.12 via [uv](https://docs.astral.sh/uv/), Whisper and the CUDA libraries), offers to install [Claude Code](https://claude.com/claude-code) if it's missing, and opens the browser so you can log in. Skyhand keeps its own login, separate from your normal Claude Code.
 
 Then start it:
 
@@ -74,15 +74,15 @@ Only whole, short sentences count: *"pause the video"* is a quick command, while
 
 ### Always-listen mode
 
-Everything you say is transcribed locally. Filler words and the phantom captions Whisper sometimes invents in silence are dropped. The rest goes to a small, fast filter (Claude Haiku on the same subscription, about 0.7 s) that sees what was just said, which window is active and whether the PC is playing audio. It only passes on what was meant for Freefall, so talking to a friend or a video playing in the background is ignored. When unsure, it does nothing. "Hey Claude" always works and skips the filter.
+Everything you say is transcribed locally. Filler words and the phantom captions Whisper sometimes invents in silence are dropped. The rest goes to a small, fast filter (Claude Haiku on the same subscription, about 0.7 s) that sees what was just said, which window is active and whether the PC is playing audio. It only passes on what was meant for Skyhand, so talking to a friend or a video playing in the background is ignored. When unsure, it does nothing. "Hey Claude" always works and skips the filter.
 
 ### Memory
 
-Say *"Remember that I want YouTube at 1.5x speed"* and it's saved to `%USERPROFILE%\.freefall\memory.md`, one item per line, which Claude reads at the start of every session. Say *"Forget the YouTube thing"* or *"forget everything"* to remove it, or edit the file from the tray icon. Passwords, codes, card numbers and ID numbers are never stored, and Claude only saves what you ask it to, never things it reads on screen.
+Say *"Remember that I want YouTube at 1.5x speed"* and it's saved to `%USERPROFILE%\.skyhand\memory.md`, one item per line, which Claude reads at the start of every session. Say *"Forget the YouTube thing"* or *"forget everything"* to remove it, or edit the file from the tray icon. Passwords, codes, card numbers and ID numbers are never stored, and Claude only saves what you ask it to, never things it reads on screen.
 
 ## Safety
 
-Freefall drives your real computer, so it is careful by design:
+Skyhand drives your real computer, so it is careful by design:
 
 - **4-second countdown** before anything that sends, posts, deletes, buys or changes settings. Move the mouse or press Esc twice to cancel.
 - **You always win.** Touching the mouse stops the task instantly. Esc Esc is an emergency stop.
@@ -111,8 +111,8 @@ flowchart LR
 
 1. **Listen.** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`large-v3-turbo`) runs on the GPU and transcribes in about 0.2 s.
 2. **Look.** The active screen is captured about 15 times per second, so a fresh frame is always ready. Claude can also ask for an overview of all monitors and switch between them.
-3. **Think.** A warm Claude Code process gets the command plus a screenshot and calls Freefall's tools. When it knows an action finishes the task (pause, full screen, …) it answers in the same step.
-4. **Act.** Freefall's own pointer glides to the target; your real pointer jumps there for the click and right back.
+3. **Think.** A warm Claude Code process gets the command plus a screenshot and calls Skyhand's tools. When it knows an action finishes the task (pause, full screen, …) it answers in the same step.
+4. **Act.** Skyhand's own pointer glides to the target; your real pointer jumps there for the click and right back.
 
 ### Optional: Dexter for faster, more precise clicks
 
@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dexter   # one-time, ~6 
 .\start.bat --dexter
 ```
 
-Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up (Freefall works normally meanwhile) and only works on the primary monitor; elsewhere Claude clicks by coordinates.
+Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up (Skyhand works normally meanwhile) and only works on the primary monitor; elsewhere Claude clicks by coordinates.
 
 ## Options
 
@@ -136,33 +136,33 @@ Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up
 | `--no-wake-word` | Push to talk only |
 | `--no-voice` | Text commands only |
 | `--whisper small` | A smaller, faster speech model (default `large-v3-turbo`) |
-| `--real-mouse` | Move your own pointer instead of Freefall's pointer |
+| `--real-mouse` | Move your own pointer instead of Skyhand's pointer |
 | `--no-tray` | No tray icon |
-| `--login` | Log in (again) with the Claude account Freefall should use |
+| `--login` | Log in (again) with the Claude account Skyhand should use |
 | `--engine api` | Call the Claude API directly instead of Claude Code (billed per token; needs `ant auth login` or `ANTHROPIC_API_KEY`) |
 | `--engine api --fastest` | API mode with fast mode for even quicker answers |
 
-**Start with Windows:** right-click the tray icon and pick *Start with Windows*. It starts hidden at login with the flags you used, logs to `%USERPROFILE%\.freefall\freefall.log`, and you quit from the icon.
+**Start with Windows:** right-click the tray icon and pick *Start with Windows*. It starts hidden at login with the flags you used, logs to `%USERPROFILE%\.skyhand\skyhand.log`, and you quit from the icon.
 
 ## Project layout
 
 | File | Role |
 |---|---|
-| `freefall/__main__.py` | Start-up, keyboard hooks (push to talk, Esc Esc), console |
-| `freefall/subscription.py` | Claude Code engine: the local MCP server and the warm session |
-| `freefall/agent.py` | API engine: streams actions while the answer is still being written |
-| `freefall/voice.py` | Microphone, wake word, push to talk, Whisper |
-| `freefall/intent.py` | The always-listen filter |
-| `freefall/quick.py` | Quick commands without Claude |
-| `freefall/memory.py` | Memory between sessions |
-| `freefall/screen.py` | Screen stream and multi-monitor handling |
-| `freefall/actions.py` | Mouse and keyboard, and the take-over watchdog |
-| `freefall/dexter.py` | Windows client for Dexter-1 |
-| `freefall/overlay.py`, `orb.py`, `bubble.py`, `cursor.py` | The orb, status bubble, countdown and Freefall's pointer |
-| `freefall/tray.py` | Tray icon and autostart |
-| `freefall/lang.py`, `paths.py` | Languages and where files live |
+| `skyhand/__main__.py` | Start-up, keyboard hooks (push to talk, Esc Esc), console |
+| `skyhand/subscription.py` | Claude Code engine: the local MCP server and the warm session |
+| `skyhand/agent.py` | API engine: streams actions while the answer is still being written |
+| `skyhand/voice.py` | Microphone, wake word, push to talk, Whisper |
+| `skyhand/intent.py` | The always-listen filter |
+| `skyhand/quick.py` | Quick commands without Claude |
+| `skyhand/memory.py` | Memory between sessions |
+| `skyhand/screen.py` | Screen stream and multi-monitor handling |
+| `skyhand/actions.py` | Mouse and keyboard, and the take-over watchdog |
+| `skyhand/dexter.py` | Windows client for Dexter-1 |
+| `skyhand/overlay.py`, `orb.py`, `bubble.py`, `cursor.py` | The orb, status bubble, countdown and Skyhand's pointer |
+| `skyhand/tray.py` | Tray icon and autostart |
+| `skyhand/lang.py`, `paths.py` | Languages and where files live |
 
-Run the tests with `python -m tests.test_voice` in the Freefall environment.
+Run the tests with `python -m tests.test_voice` in the Skyhand environment.
 
 ## FAQ
 
@@ -172,8 +172,8 @@ Run the tests with `python -m tests.test_voice` in the Freefall environment.
 
 **It hears things wrong.** Use the default `large-v3-turbo` model, set `--language` to the language you speak, and check that Windows uses the right microphone.
 
-**Where are my files?** `%USERPROFILE%\.freefall`: the Python environment, Freefall's Claude login, memory, logs and Dexter. Delete that folder to remove everything.
+**Where are my files?** `%USERPROFILE%\.skyhand`: the Python environment, Skyhand's Claude login, memory, logs and Dexter. Delete that folder to remove everything.
 
 ---
 
-<sub>Freefall is released under the [MIT license](LICENSE). It is an independent project and is not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic. Dexter-1 is by Steelman Labs (Apache 2.0).</sub>
+<sub>Skyhand is released under the [MIT license](LICENSE). It is an independent project and is not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic. Dexter-1 is by Steelman Labs (Apache 2.0).</sub>

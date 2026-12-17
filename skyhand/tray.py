@@ -1,9 +1,9 @@
 """Tray icon (by the clock) and starting with Windows.
 
 Right-click the little sky bubble to pause the microphone, turn always-listen on or off,
-open the memory file, choose whether Freefall starts when you log in, or quit.
+open the memory file, choose whether Skyhand starts when you log in, or quit.
 
-Autostart is a value under HKCU\\...\\CurrentVersion\\Run that starts Freefall without a
+Autostart is a value under HKCU\\...\\CurrentVersion\\Run that starts Skyhand without a
 console window (pythonw) with the same options you started it with now. Output then goes
 to the log file in the data folder.
 """
@@ -23,8 +23,8 @@ from PIL import Image
 from .paths import DATA_DIR, LOG_FILE
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_NAME = "Freefall"
-OLD_RUN_NAME = "Fritt fall"
+RUN_NAME = "Skyhand"
+OLD_RUN_NAMES = ("Freefall", "Fritt fall")
 LAUNCHER = DATA_DIR / "start-hidden.pyw"
 PROJECT = Path(__file__).resolve().parent.parent
 
@@ -45,15 +45,15 @@ def write_launcher(project: Path = PROJECT):
     """A tiny start script, because the Run key can't choose a working folder."""
     LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
     LAUNCHER.write_text(
-        "# Starts Freefall without a console window (written by Freefall for autostart).\n"
+        "# Starts Skyhand without a console window (written by Skyhand for autostart).\n"
         "import os, runpy, sys\n"
         f"project = {str(project)!r}\n"
         "if not os.path.isdir(project):\n"
         "    sys.exit(0)  # the project folder no longer exists\n"
         "os.chdir(project)\n"
         "sys.path.insert(0, project)\n"
-        "sys.argv[0] = 'freefall'\n"
-        "runpy.run_module('freefall', run_name='__main__', alter_sys=True)\n",
+        "sys.argv[0] = 'skyhand'\n"
+        "runpy.run_module('skyhand', run_name='__main__', alter_sys=True)\n",
         encoding="utf-8")
 
 
@@ -68,7 +68,7 @@ def autostart_enabled(key_path: str = RUN_KEY) -> bool:
 
 def set_autostart(on: bool, args: list[str], key_path: str = RUN_KEY):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as k:
-        for name in (OLD_RUN_NAME,) + (() if on else (RUN_NAME,)):
+        for name in OLD_RUN_NAMES + (() if on else (RUN_NAME,)):
             try:
                 winreg.DeleteValue(k, name)
             except FileNotFoundError:
@@ -110,7 +110,7 @@ class Tray:
         self.voice, self.agent, self.on_quit, self.args = voice, agent, on_quit, args
         M = pystray.MenuItem
         items = [
-            M("Freefall", None, enabled=False),
+            M("Skyhand", None, enabled=False),
             pystray.Menu.SEPARATOR,
         ]
         if voice is not None:
@@ -125,7 +125,7 @@ class Tray:
             pystray.Menu.SEPARATOR,
             M("Quit", lambda: self._quit()),
         ]
-        self.icon = pystray.Icon("freefall", icon_image(), "Freefall", pystray.Menu(*items))
+        self.icon = pystray.Icon("skyhand", icon_image(), "Skyhand", pystray.Menu(*items))
 
     def start(self):
         threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
@@ -139,14 +139,14 @@ class Tray:
     def _toggle_pause(self, *_):
         self.voice.set_paused(not self.voice.paused)
         self.icon.icon = icon_image(paused=self.voice.paused)
-        self.icon.title = "Freefall (microphone paused)" if self.voice.paused else "Freefall"
+        self.icon.title = "Skyhand (microphone paused)" if self.voice.paused else "Skyhand"
 
     def _toggle_always(self, *_):
         self.voice.set_always(not self.voice.always)
 
     def _new(self):
         self.agent.reset()
-        print("[freefall] Context cleared.")
+        print("[skyhand] Context cleared.")
 
     def _open_memory(self):
         from .memory import HEADER, memory_path
@@ -160,9 +160,9 @@ class Tray:
         on = not autostart_enabled()
         try:
             set_autostart(on, self.args)
-            print("[freefall] Start with Windows: " + ("on." if on else "off."))
+            print("[skyhand] Start with Windows: " + ("on." if on else "off."))
         except OSError as e:
-            print(f"[freefall] Could not change autostart: {e}")
+            print(f"[skyhand] Could not change autostart: {e}")
 
     def _quit(self):
         self.stop()

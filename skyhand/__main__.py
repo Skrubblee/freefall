@@ -1,4 +1,4 @@
-"""Freefall – start with:  python -m freefall   (or start.bat)
+"""Skyhand – start with:  python -m skyhand   (or start.bat)
 
 Controls:
   Say "Hey Claude, <command>"        -> voice command (the microphone listens locally)
@@ -35,7 +35,7 @@ from .screen import ScreenStream, make_dpi_aware
 
 
 def is_user_key(injected: bool) -> bool:
-    """Freefall's own key presses are marked "injected"; everything else is you,
+    """Skyhand's own key presses are marked "injected"; everything else is you,
     even while the agent is typing or waiting (so Esc Esc always works)."""
     return not injected
 
@@ -48,7 +48,7 @@ ALWAYS_ON = re.compile(r"^\W*(lyssna (alltid|hela tiden)|alltid lyssna|always li
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="freefall", description="Voice-controlled computer use for Windows")
+    ap = argparse.ArgumentParser(prog="skyhand", description="Voice-controlled computer use for Windows")
     ap.add_argument("--language", "--sprak", default="en", choices=sorted(lang.SPEECH),
                     help="the language you speak: en (default), sv, or auto")
     ap.add_argument("--engine", "--motor", default="subscription",
@@ -57,7 +57,7 @@ def main():
                          "api = straight to the Claude API (faster, billed per token)")
     ap.add_argument("--claude", default=None, help="path to claude.exe (found automatically otherwise)")
     ap.add_argument("--login", "--logga-in", action="store_true",
-                    help="log Freefall in with the Claude account it should use (separate login)")
+                    help="log Skyhand in with the Claude account it should use (separate login)")
     ap.add_argument("--fastest", "--snabbast", action="store_true",
                     help="API mode only: fast mode (speed=fast, about twice the price per token)")
     ap.add_argument("--model", "--modell", default=None,
@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--always-listen", "--alltid-lyssna", action="store_true",
                     help='listen all the time without "Hey Claude"; it only reacts when you talk to it')
     ap.add_argument("--real-mouse", "--min-mus", action="store_true",
-                    help="move your own mouse pointer instead of Freefall's own pointer")
+                    help="move your own mouse pointer instead of Skyhand's own pointer")
     ap.add_argument("--background", "--bakgrund", action="store_true",
                     help="no console (used by autostart); output goes to the log file")
     ap.add_argument("--no-tray", "--utan-ikon", action="store_true", help="no icon by the clock")
@@ -138,11 +138,11 @@ def main():
             print(f"Subscription mode through Claude Code, model {args.model}, account: "
                   f"{acc.get('email')} ({acc.get('subscriptionType')})")
         else:
-            print("Freefall isn't logged in yet. Quit and run:  start.bat --login")
+            print("Skyhand isn't logged in yet. Quit and run:  start.bat --login")
 
     def stop(reason: str):
         if (agent.running or quick.running) and not stop_event.is_set():
-            print(f"[freefall] {reason}")
+            print(f"[skyhand] {reason}")
             stop_event.set()
 
     def command(text: str):
@@ -280,7 +280,7 @@ def main():
                 continue
             if low in ("new", "ny"):
                 agent.reset()
-                print("[freefall] Context cleared.")
+                print("[skyhand] Context cleared.")
                 continue
             command(line)
         stop_event.set()
@@ -300,7 +300,7 @@ def main():
             tray = Tray(voice, agent, quit_all, sys.argv[1:])
             tray.start()
         except Exception as e:
-            print(f"[freefall] No tray icon ({e}).")
+            print(f"[skyhand] No tray icon ({e}).")
             tray = None
 
     try:

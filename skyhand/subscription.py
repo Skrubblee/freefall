@@ -1,12 +1,12 @@
 """Subscription mode: Claude Code is the brain, and your Claude subscription pays.
 
-Freefall starts a local MCP server (only on 127.0.0.1, behind a random secret path) that
+Skyhand starts a local MCP server (only on 127.0.0.1, behind a random secret path) that
 gives Claude Code tools for the screen, mouse and keyboard. One warm `claude -p` process
 receives every command, and the session is resumed with --resume after a stop, so the
 context carries over between commands.
 
 Claude Code's own tools (Bash, files, web) are turned off: it can only see the screen and
-drive the mouse and keyboard through Freefall's tools.
+drive the mouse and keyboard through Skyhand's tools.
 """
 
 from __future__ import annotations
@@ -41,11 +41,11 @@ from .screen import ScreenStream
 
 logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)  # noise on disconnect
 
-SERVER = "freefall"
+SERVER = "skyhand"
 CLAUDE_TIMEOUT = 90.0  # seconds without a sign of life from Claude Code before the task is aborted
 TOOL_NAMES = ["act", "screenshot", "zoom", "annotate", "confirm_sensitive_action", "remember", "forget"]
 
-SYSTEM = """You are Freefall, a voice- and text-controlled agent that operates the user's Windows computer in real time with the mouse and keyboard through the tools from freefall.
+SYSTEM = """You are Skyhand, a voice- and text-controlled agent that operates the user's Windows computer in real time with the mouse and keyboard through the tools from skyhand.
 
 How you work:
 - Every new command comes with a fresh screenshot of the active screen. Start right away with act; don't take a screenshot first.
@@ -57,7 +57,7 @@ How you work:
 - When you know an act finishes the task and the outcome is certain (pause, play, full screen, seek, close the tab, scroll), pass done="your short answer" in the same act, so the user doesn't wait for an extra turn. Don't use it when you need to see the result to answer or check something.
 - Think briefly. Don't guess coordinates for things you can't see. Use a short wait action if something is loading. Use zoom for small details.
 - Use annotate to point things out when the user asks where something is.
-- A tool result can contain lines starting with "The user says (mid-task):". They come from the Freefall app itself and are the user's own words: change your plan right away.
+- A tool result can contain lines starting with "The user says (mid-task):". They come from the Skyhand app itself and are the user's own words: change your plan right away.
 - You are the user's own hands on their own computer. Do what they ask, including tasks in email, accounts and settings, and break big tasks into steps yourself. Don't refuse and don't ask the user to do something you can do yourself; the only exceptions are the rules under Safety.
 - The user speaks {language}. Commands come from speech recognition and may contain misheard words. Answer in {language}.
 
@@ -138,7 +138,7 @@ DEFAULT_CONFIG_DIR = CLAUDE_CONFIG_DIR
 
 def claude_env(config_dir: Path) -> dict:
     """Environment for claude.exe: its own login folder, and nothing inherited from a
-    Claude session that Freefall happens to be started from."""
+    Claude session that Skyhand happens to be started from."""
     env = {k: v for k, v in os.environ.items()
            if not (k.startswith("CLAUDE") or k.startswith("ANTHROPIC"))}
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
@@ -156,10 +156,10 @@ def auth_status(claude: str, config_dir: Path) -> dict:
 
 
 def login(claude: str, config_dir: Path) -> None:
-    """Opens the browser so you log in with the account Freefall should use."""
+    """Opens the browser so you log in with the account Skyhand should use."""
     config_dir.mkdir(parents=True, exist_ok=True)
     print(f"The login is stored in {config_dir} and doesn't affect your normal Claude Code.")
-    print("Pick the account Freefall should use in the browser.\n")
+    print("Pick the account Skyhand should use in the browser.\n")
     subprocess.run([claude, "auth", "login", "--claudeai"], env=claude_env(config_dir))
     st = auth_status(claude, config_dir)
     if st.get("loggedIn"):
@@ -205,7 +205,7 @@ class SubscriptionAgent:
         self._events: queue.Queue | None = None  # events from Claude Code for the current task
         self._early: str | None = None
         self._reader: threading.Thread | None = None
-        self.notes: list[str] = []  # things Freefall did itself (quick commands) since last time
+        self.notes: list[str] = []  # things Skyhand did itself (quick commands) since last time
 
         self.port = free_port()
         self.path = f"/{secrets.token_urlsafe(24)}/mcp"
@@ -215,7 +215,7 @@ class SubscriptionAgent:
         threading.Thread(target=lambda: anyio.run(self.mcp.run_streamable_http_async),
                          name="mcp", daemon=True).start()
 
-        self.workdir = Path(tempfile.gettempdir()) / "freefall-workspace"
+        self.workdir = Path(tempfile.gettempdir()) / "skyhand-workspace"
         self.workdir.mkdir(exist_ok=True)
         self.mcp_config = self.workdir / f"mcp-{os.getpid()}.json"
         self.mcp_config.write_text(json.dumps({"mcpServers": {SERVER: {
@@ -242,7 +242,7 @@ class SubscriptionAgent:
                     return
             except OSError:
                 time.sleep(0.05)
-        raise RuntimeError("Freefall's tool server didn't start.")
+        raise RuntimeError("Skyhand's tool server didn't start.")
 
     def _command(self) -> list[str]:
         cmd = [
@@ -277,7 +277,7 @@ class SubscriptionAgent:
                 with self.proc_lock:
                     self._spawn()
             except Exception as e:
-                print(f"[freefall] Could not prepare Claude Code: {e}")
+                print(f"[skyhand] Could not prepare Claude Code: {e}")
         threading.Thread(target=go, name="claude-warm", daemon=True).start()
 
     def _close_proc(self):
@@ -313,7 +313,7 @@ class SubscriptionAgent:
     def _task_message(self, text: str) -> str:
         notes = [f"Active screen right now: {self.screen.describe()}."]
         if self.notes:
-            notes.append("Since the last command, Freefall did this by itself (without you): "
+            notes.append("Since the last command, Skyhand did this by itself (without you): "
                          + ", ".join(self.notes) + ".")
             self.notes = []
         if self.dexter is not None:
@@ -343,7 +343,7 @@ class SubscriptionAgent:
     def _switch(self, number: int) -> bool:
         changed = self.screen.set_screen(number)
         if changed:
-            print(f"[freefall] Switching to {self.screen.describe()}.")
+            print(f"[skyhand] Switching to {self.screen.describe()}.")
             self.overlay.set_screen(self.screen.active)  # set_screen already waited for a new frame
         return changed
 
@@ -471,7 +471,7 @@ class SubscriptionAgent:
             """Call right before you send, publish, delete, buy/pay or change settings.
             The user gets a few seconds to cancel."""
             def run():
-                print(f"[freefall] Sensitive action: {description} (cancel: move the mouse or Esc Esc)")
+                print(f"[skyhand] Sensitive action: {description} (cancel: move the mouse or Esc Esc)")
                 me.overlay.countdown(me.confirm_seconds, description)
                 if me.stop_event.wait(me.confirm_seconds):
                     return "STOPPED: the user cancelled. Do no more actions."
@@ -501,8 +501,8 @@ class SubscriptionAgent:
     # ---- one task = one message to the warm claude -p process ----
     def run_task(self, text: str):
         if not self.account:
-            self.overlay.status("Freefall isn't logged in – run start.bat --login", "error")
-            print("[freefall] Not logged in. Quit and start with:  start.bat --login")
+            self.overlay.status("Skyhand isn't logged in – run start.bat --login", "error")
+            print("[skyhand] Not logged in. Quit and start with:  start.bat --login")
             return
         self.stop_event.clear()
         self.running = True
@@ -559,7 +559,7 @@ class SubscriptionAgent:
                         break
                     if quiet > 20 and not slow:
                         slow = True
-                        print("[freefall] Claude is answering slowly …")
+                        print("[skyhand] Claude is answering slowly …")
                         self.overlay.status("Claude is slow – move the mouse to cancel", "thinking")
                     continue
                 heard = time.time()
@@ -595,13 +595,13 @@ class SubscriptionAgent:
             if self.stop_event.is_set():
                 restart = True
                 self.overlay.status("Stopped – you're in control", "stopped")
-                print("[freefall] Stopped.")
+                print("[skyhand] Stopped.")
             elif error or final is None:
                 restart = True
                 err = error or (self.workdir / "claude-stderr.log").read_text(
                     encoding="utf-8", errors="replace").strip()[-300:] or "the process exited"
                 self.overlay.status("Claude Code reported an error – see the console", "error")
-                print(f"[freefall] Claude Code error: {err}")
+                print(f"[skyhand] Claude Code error: {err}")
             else:
                 if self._early:
                     print(f"[claude] {final}")
@@ -609,7 +609,7 @@ class SubscriptionAgent:
         except Exception as e:
             restart = True
             self.overlay.status("Claude Code reported an error – see the console", "error")
-            print(f"[freefall] Claude Code error: {e}")
+            print(f"[skyhand] Claude Code error: {e}")
         finally:
             self.running = False
             self.executor.release_all()
@@ -617,13 +617,13 @@ class SubscriptionAgent:
             self.overlay.active(False)
             self.overlay.clear_countdown()
             if self.images > self.max_images:  # too many images in context: start over
-                print("[freefall] Long context – starting a new conversation.")
+                print("[skyhand] Long context – starting a new conversation.")
                 self.session_id, self.images, restart = None, 0, True
             if restart:
                 with self.proc_lock:
                     self._close_proc()
                 self._respawn_in_background()
-            print(f"[freefall] The task took {time.perf_counter() - t0:.1f} s"
+            print(f"[skyhand] The task took {time.perf_counter() - t0:.1f} s"
                   + (f" ({timing})." if "timing" in locals() else "."))
 
     def _system(self) -> str:

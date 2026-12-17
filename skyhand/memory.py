@@ -1,6 +1,6 @@
-"""Memory: things you ask Freefall to remember, saved locally between sessions.
+"""Memory: things you ask Skyhand to remember, saved locally between sessions.
 
-The file is plain text (%USERPROFILE%\\.freefall\\memory.md), one item per line, so you can
+The file is plain text (%USERPROFILE%\\.skyhand\\memory.md), one item per line, so you can
 read and edit it yourself. It is loaded into Claude's instructions every time Claude Code
 starts. Passwords, codes, card numbers and ID numbers are never saved.
 """
@@ -16,7 +16,7 @@ from .paths import memory_file
 MEMORY_FILE: Path | None = None  # set in tests; otherwise paths.memory_file()
 MAX_ITEMS = 60
 MAX_LEN = 300
-HEADER = "# Freefall memory\n# One item per line. You can edit or delete lines yourself.\n"
+HEADER = "# Skyhand memory\n# One item per line. You can edit or delete lines yourself.\n"
 
 _lock = threading.Lock()
 

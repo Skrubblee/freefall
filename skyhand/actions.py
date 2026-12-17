@@ -93,13 +93,13 @@ class Executor:
 
     def __init__(self, screen: ScreenStream, stop_event: threading.Event, on_click=None,
                  cursor=None, own_cursor: bool = True):
-        """cursor: the overlay (draws Freefall's own pointer). own_cursor: your pointer stays where
-        you left it; it only jumps to the target right when Freefall clicks, and back."""
+        """cursor: the overlay (draws Skyhand's own pointer). own_cursor: your pointer stays where
+        you left it; it only jumps to the target right when Skyhand clicks, and back."""
         self.screen = screen
         self.cursor = cursor
         self.own_cursor = own_cursor and cursor is not None
         self.home: tuple[int, int] | None = None  # where your pointer is
-        self.agent_pos: tuple[int, int] | None = None  # where Freefall's pointer is
+        self.agent_pos: tuple[int, int] | None = None  # where Skyhand's pointer is
         self.stop_event = stop_event
         self.mouse = MouseController()
         self.kb = KeyboardController()
@@ -218,7 +218,7 @@ class Executor:
             raise Stopped()
 
     def _glide(self, p: tuple[int, int]):
-        """Lets Freefall's pointer glide to p (your pointer stays still meanwhile)."""
+        """Lets Skyhand's pointer glide to p (your pointer stays still meanwhile)."""
         if self.cursor is None:
             return
         frm = self.agent_pos or cursor_pos()
@@ -241,7 +241,7 @@ class Executor:
             self._move(*self.home)
 
     def follow(self, sx: int, sy: int):
-        """Dexter moved the real pointer: let Freefall's pointer follow."""
+        """Dexter moved the real pointer: let Skyhand's pointer follow."""
         self.agent_pos = (sx, sy)
         if self.cursor is not None:
             self.cursor.cursor_set(sx, sy)
@@ -310,7 +310,7 @@ class Executor:
 
         if name in ("left_mouse_down", "left_mouse_up"):
             if self.own_cursor and self.agent_pos:
-                self._move(*self.agent_pos)  # press the button where Freefall's pointer is
+                self._move(*self.agent_pos)  # press the button where Skyhand's pointer is
             self._button(Button.left, name == "left_mouse_down")
             if name == "left_mouse_up":
                 self._park()

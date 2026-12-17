@@ -1,4 +1,4 @@
-"""Dexter-1 as Freefall's fast "hands" on Windows.
+"""Dexter-1 as Skyhand's fast "hands" on Windows.
 
 Dexter-1 (Steelman Labs, Apache 2.0) is a small model that drives the mouse pointer in
 real time from the screen as video. Claude decides WHAT to do
@@ -63,7 +63,7 @@ Fast hands (Dexter):
 
 
 class WindowsFrames(VlaScreenStream):
-    """Gives Dexter Freefall's screen stream, scaled down to 1366x768."""
+    """Gives Dexter Skyhand's screen stream, scaled down to 1366x768."""
 
     def __init__(self, screen: ScreenStream):
         self.screen = screen
@@ -238,7 +238,7 @@ class DexterHands:
             desktop = self.desktop = WindowsDesktop(self.screen, self.executor, self.stop_event)
             self.session = ThinSession(FixedEndpoint(self.server.url, self.server.key), desktop,
                                        PixelFrameSource(WindowsFrames(self.screen)),
-                                       Platform.LINUX, "freefall-0.1")
+                                       Platform.LINUX, "skyhand-0.1")
             self.session.open()
             deadline = time.time() + 600
             while time.time() < deadline:
@@ -267,7 +267,7 @@ class DexterHands:
             self.executor.moving_mouse = True
             ex = self.executor
             if ex.own_cursor and ex.agent_pos:
-                ex._move(*ex.agent_pos)  # Dexter starts where Freefall's pointer is
+                ex._move(*ex.agent_pos)  # Dexter starts where Skyhand's pointer is
             self.desktop.begin_action()
             try:
                 end = self.session.play_pointer(

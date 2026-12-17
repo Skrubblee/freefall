@@ -1,6 +1,6 @@
 """The countdown before a sensitive action: a dark glass card in the sky theme.
 
-A sky-blue ring drains smoothly around the seconds left, next to what Freefall is about to
+A sky-blue ring drains smoothly around the seconds left, next to what Skyhand is about to
 do and how to cancel. Like the orb and the bubble, it is a layered window with per-pixel
 transparency that is click-through and hidden from the screenshots sent to the model.
 """
