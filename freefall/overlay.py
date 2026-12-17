@@ -66,10 +66,11 @@ class Overlay:
         self.bubble = Bubble(self.root, p.left + p.width // 2, self.orb.bottom + 4)
         from .cursor import AgentCursor
         self.cursor = AgentCursor(self.root)
+        from .countdown import Countdown
+        self.countdown_card = Countdown(self.root)
         self._status_items: list[int] = []
         self._status_job = None
         self._orb_job = None
-        self._countdown: list[int] = []
         self.status("Freefall is starting…", "idle")
         self.root.after(30, self._pump)
 
@@ -146,6 +147,7 @@ class Overlay:
         self.orb.close()
         self.bubble.close()
         self.cursor.close()
+        self.countdown_card.close()
         self.root.destroy()
 
     def _on_status(self, text: str | None, state: str, sub: str | None = None):
@@ -219,33 +221,9 @@ class Overlay:
         self.root.after(int(seconds * 1000), lambda: [self.c.delete(i) for i in items])
 
     def _on_countdown(self, seconds: int, text: str):
-        self._on_clear_countdown()
-        cx = self.screen.left - self.left + self.screen.width // 2
-        cy = self.screen.top - self.top + self.screen.height // 2
-
-        def tick(n):
-            for i in self._countdown:
-                self.c.delete(i)
-            self._countdown = []
-            if n <= 0:
-                return
-            msg = f"{text}\nGoing ahead in {n} s – move the mouse or press Esc twice to cancel"
-            t = self.c.create_text(cx, cy, text=msg, fill="#ffffff", justify="center",
-                                   font=("Segoe UI", 16, "bold"))
-            x0, y0, x1, y1 = self.c.bbox(t)
-            bg = self.c.create_rectangle(x0 - 24, y0 - 18, x1 + 24, y1 + 18, fill="#111827",
-                                         outline="#dc2626", width=3)
-            self.c.tag_raise(t)
-            self._countdown = [bg, t]
-            self._countdown_job = self.root.after(1000, tick, n - 1)
-
-        tick(seconds)
+        cx = self.screen.left + self.screen.width // 2
+        cy = self.screen.top + self.screen.height // 2
+        self.countdown_card.start(cx, cy, seconds, text)
 
     def _on_clear_countdown(self):
-        job = getattr(self, "_countdown_job", None)
-        if job:
-            self.root.after_cancel(job)
-            self._countdown_job = None
-        for i in self._countdown:
-            self.c.delete(i)
-        self._countdown = []
+        self.countdown_card.stop()

@@ -53,10 +53,12 @@ def _font(size: int, weight: str = "Semibold"):
         try:
             f = ImageFont.truetype(name, size)
             if name == "SegUIVar.ttf":
-                try:
-                    f.set_variation_by_name(weight)
-                except Exception:
-                    pass
+                for v in (weight, f"{weight} Text"):  # e.g. "Semibold" is named "Semibold Text"
+                    try:
+                        f.set_variation_by_name(v)
+                        break
+                    except Exception:
+                        continue
             return f
         except OSError:
             continue
@@ -156,7 +158,7 @@ class Bubble:
         user32.SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE)
         self.surface = _LayeredSurface(W, H)
         self.img: np.ndarray | None = None  # current image, RGBA
-        self.shown = 0.0  # 0 = dold, 1 = helt synlig
+        self.shown = 0.0  # 0 = hidden, 1 = fully shown
         self.target = 0.0
         self.key: tuple | None = None
         self._job = None
