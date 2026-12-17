@@ -26,7 +26,7 @@
 You need Windows 10/11, a microphone and a [Claude](https://claude.ai) Pro or Max plan. An NVIDIA GPU makes speech recognition fast (it also runs on the CPU, just slower).
 
 ```powershell
-git clone https://github.com/melkerljungkvist34-sys/freefall.git
+git clone https://github.com/Skrubblee/freefall.git
 cd freefall
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
