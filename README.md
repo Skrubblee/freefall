@@ -11,6 +11,14 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22C55E"></a>
 </p>
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=MxumsF9cntI">
+    <img src="docs/demo-video.png" alt="Watch the Skyhand demo on YouTube (34 seconds)" width="720">
+  </a>
+  <br>
+  <sub>▶ <a href="https://www.youtube.com/watch?v=MxumsF9cntI">Watch the 34-second demo on YouTube</a> (animated demonstration)</sub>
+</p>
+
 **Skyhand** is a voice assistant that actually uses your computer. Say *"Hey Claude, open YouTube and play the latest video from my subscriptions"* and watch a little sky-blue pointer glide across the screen, click, type and scroll, just like a person would. Your own mouse stays where you left it, and the moment you touch it, you're back in control.
 
 - 🎙️ **Hands-free.** Wake word, push to talk, or an always-listening mode that only reacts when you're talking *to* it.
