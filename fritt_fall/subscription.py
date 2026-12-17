@@ -39,6 +39,7 @@ from .screen import ScreenStream
 logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)  # brus vid frånkoppling
 
 SERVER = "fritt_fall"
+CLAUDE_TIMEOUT = 90.0  # sekunder utan livstecken från Claude Code innan uppgiften avbryts
 TOOL_NAMES = ["act", "screenshot", "zoom", "annotate", "confirm_sensitive_action", "remember", "forget"]
 
 SYSTEM = """Du är Fritt fall, en röst- och textstyrd agent som styr användarens Windows-dator i realtid med mus och tangentbord via verktygen från fritt_fall.
@@ -539,8 +540,26 @@ class SubscriptionAgent:
             threading.Thread(target=self._kill_on_stop, args=(proc, watcher), daemon=True).start()
             final, error = None, None
             last, model_t, tool_t, turns = time.perf_counter(), 0.0, 0.0, 0
+            heard, slow = time.time(), False  # senaste livstecknet från Claude Code
             while True:
-                ev = events.get()
+                try:
+                    ev = events.get(timeout=2.0)
+                except queue.Empty:
+                    # Ett API-anrop kan hänga utan svar; vänta inte tyst för alltid.
+                    if self.executor.busy or self.stop_event.is_set():
+                        continue  # en åtgärd pågår, eller processen dödas redan
+                    quiet = time.time() - max(heard, self.executor.last_action_time)
+                    if quiet > CLAUDE_TIMEOUT:
+                        error = (f"Claude har inte svarat på {CLAUDE_TIMEOUT:.0f} s (nätet eller "
+                                 "Anthropics API hänger). Försök igen.")
+                        break
+                    if quiet > 20 and not slow:
+                        slow = True
+                        print("[fritt fall] Claude svarar långsamt …")
+                        self.overlay.status("Claude svarar långsamt – rör musen för att avbryta",
+                                            "thinking")
+                    continue
+                heard = time.time()
                 now = time.perf_counter()
                 if ev is None:
                     break

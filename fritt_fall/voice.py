@@ -382,6 +382,11 @@ class Voice:
         ms = (time.perf_counter() - t0) * 1000
         if kind == "ptt":
             print(f"[röst] ({ms:.0f} ms) {text!r}")
+            from .intent import HALLUCINATIONS
+            if text and HALLUCINATIONS.search(text):
+                # Bara påhittade eftertexter, inte utfyllnad: ett "ja" med knappen är ett svar.
+                print("[röst] Ignorerat: Whisper hittade på det i tystnad.")
+                text = ""
             if text:
                 self.on_text(text)
             else:
