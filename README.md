@@ -8,6 +8,7 @@
   <img alt="Runs on Claude Code" src="https://img.shields.io/badge/Claude%20Code-subscription-D97757?logo=claude&logoColor=white">
   <img alt="Whisper on your GPU" src="https://img.shields.io/badge/Whisper-local%20GPU-38BDF8">
   <img alt="English and Swedish" src="https://img.shields.io/badge/voice-English%20%7C%20Svenska-60A5FA">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22C55E"></a>
 </p>
 
 **Freefall** is a voice assistant that actually uses your computer. Say *"Hey Claude, open YouTube and play the latest video from my subscriptions"* and watch a little sky-blue pointer glide across the screen, click, type and scroll, just like a person would. Your own mouse stays where you left it, and the moment you touch it, you're back in control.
@@ -175,4 +176,4 @@ Run the tests with `python -m tests.test_voice` in the Freefall environment.
 
 ---
 
-<sub>Freefall is an independent project and is not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic. Dexter-1 is by Steelman Labs (Apache 2.0).</sub>
+<sub>Freefall is released under the [MIT license](LICENSE). It is an independent project and is not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic. Dexter-1 is by Steelman Labs (Apache 2.0).</sub>
