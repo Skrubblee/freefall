@@ -138,8 +138,9 @@ class Segmenter:
 class Voice:
     def __init__(self, on_text, on_status, model_size: str = "large-v3-turbo",
                  wake_word: bool = True, armed_seconds: float = 8.0, on_level=None,
-                 gate_factory=None, always: bool = False):
+                 gate_factory=None, always: bool = False, urgent=None):
         self.on_text = on_text
+        self.urgent = urgent or (lambda text: False)  # "release" while a key is held: never filtered
         self.gate_factory = gate_factory  # creates the IntentGate the first time always-listen is on
         self.gate = None
         self.always = False
@@ -401,6 +402,10 @@ class Voice:
         from .quick import match as quick_match
         if is_noise(text, domain_prompt()):
             return  # fillers, noise or something Whisper made up
+        if self.urgent(text):
+            print(f"[voice] ({ms:.0f} ms) {text!r}")
+            self.on_text(text)
+            return
         woke, command = parse_wake(text)
         if woke and self.gate is not None:
             self.gate.recent.append((time.time(), text))
@@ -420,8 +425,10 @@ class Voice:
             print(f"[voice] Command ({ms:.0f} ms): {text!r}")
             self._armed_until = 0
             self.on_text(text)
-        elif self.always and self.gate is not None and text and quick_match(text):
+        elif (self.always and self.gate is not None and text
+              and (quick := quick_match(text)) and quick.hold is None):
             # "Pause", "scroll down" … are always for Claude: skip the filter (~0.7 s faster).
+            # Not "go left" and "hold W": in a game you say that to your friends too.
             print(f"[listen] Quick command ({ms:.0f} ms): {text!r}")
             _beep(1200)
             self.on_text(text)

@@ -19,6 +19,8 @@ import mss
 import numpy as np
 from PIL import Image
 
+from .motion import Motion
+
 # Limits for images sent to Claude (Claude 4.7 and later): long edge and visual tokens.
 API_MAX_EDGE = 2576
 API_MAX_TOKENS = 4784
@@ -91,6 +93,7 @@ class ScreenStream:
                        max(m.left + m.width for m in self.monitors),
                        max(m.top + m.height for m in self.monitors))
         self._apply(self.primary)
+        self.motion = Motion()  # what changes on the active screen
 
         self._lock = threading.Condition()
         self._bgra: np.ndarray | None = None  # full resolution, raw BGRA pixels
@@ -139,6 +142,7 @@ class ScreenStream:
             self._apply(mon)
             self._bgra, self._pil_cache, self._small_cache = None, None, None
             switched_at = self._frame_time = time.time()
+            self.motion.reset()
         self.wait_for_frame(after=switched_at, timeout=2)
         return True
 
@@ -187,6 +191,7 @@ class ScreenStream:
                         continue
                     self._bgra = arr
                     self._frame_time = time.time()
+                    self.motion.feed(arr, self._frame_time)
                     self._seq += 1
                     self._lock.notify_all()
                 count += 1
@@ -280,6 +285,8 @@ class ScreenStream:
         x0, y0, x1, y1 = region
         x0, x1 = sorted((x0, x1))
         y0, y1 = sorted((y0, y1))
+        if x0 >= self.model_w or y0 >= self.model_h or x1 <= 0 or y1 <= 0:
+            raise ValueError(f"The area is outside the screenshot ({self.model_w}x{self.model_h})")
         box = (
             max(0, int(x0 * self.sx)),
             max(0, int(y0 * self.sy)),
@@ -287,14 +294,24 @@ class ScreenStream:
             min(self.height, max(int(y1 * self.sy), int(y0 * self.sy) + 1)),
         )
         crop = self.wait_for_frame(after).crop(box)
-        w, h = model_size(crop.width, crop.height, max(self.model_w, self.model_h))
+        longest = max(self.model_w, self.model_h)
+        w, h = model_size(crop.width, crop.height, longest)
+        grow = min(3.0, longest / max(crop.size))
+        if grow > 1:  # a small area: really enlarge it, tiny text is hard to read at its own size
+            w, h = round(crop.width * grow), round(crop.height * grow)
         if (w, h) != crop.size:
             crop = crop.resize((w, h), Image.LANCZOS)
         return crop
 
     # ---- coordinates ----
-    def to_screen(self, x: float, y: float) -> tuple[int, int]:
-        mw, mh = self.model_w, self.model_h
+    def to_screen(self, x: float, y: float, number: int | None = None) -> tuple[int, int]:
+        """Model coordinates -> real pixels, on the active screen or on screen `number`."""
+        mon = self.active
+        if number is not None:
+            mon = next((m for m in self.monitors if m.number == number), None)
+            if mon is None:
+                raise ValueError(f"There is no screen {number} (there are {len(self.monitors)}).")
+        mw, mh = model_size(mon.width, mon.height, self.max_long_edge)
         if x < -4 or x > mw + 3 or y < -4 or y > mh + 3:
             # Don't clamp silently: a click in the corner can open e.g. the notification panel.
             raise ValueError(f"({x:g}, {y:g}) is outside the screenshot: x must be 0–{mw - 1} "
@@ -302,8 +319,8 @@ class ScreenStream:
         x = min(max(x, 0), mw - 1)
         y = min(max(y, 0), mh - 1)
         # The middle of the model pixel, not its top-left corner.
-        return (self.left + min(int((x + 0.5) * self.sx), self.width - 1),
-                self.top + min(int((y + 0.5) * self.sy), self.height - 1))
+        return (mon.left + min(int((x + 0.5) * mon.width / mw), mon.width - 1),
+                mon.top + min(int((y + 0.5) * mon.height / mh), mon.height - 1))
 
     def to_model(self, sx: int, sy: int) -> tuple[int, int]:
         return round((sx - self.left) / self.sx), round((sy - self.top) / self.sy)

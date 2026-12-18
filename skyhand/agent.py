@@ -6,7 +6,7 @@ Speed tricks:
   while the model is still writing the next action.
 - After every turn a fresh frame is sent automatically, so the model doesn't have to
   spend a whole turn asking for a screenshot.
-- Low effort, optional fast mode (speed="fast") and prompt caching.
+- Low effort for everyday commands, optional fast mode (speed="fast") and prompt caching.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import anthropic
 
 from . import lang
 from .actions import Executor, Stopped
+from .effort import effort_for
 from .overlay import Overlay
 from .screen import ScreenStream
 
@@ -28,7 +29,12 @@ How you work:
 - You see the screen as a stream of frames. After every turn you automatically get the latest frame, so you rarely need to ask for a screenshot yourself.
 - Use the mouse for all navigation: click icons, buttons, tabs, links and menus just like a person. Use the keyboard to type text and for Enter, Tab and Esc. Avoid shortcuts and Run dialogs that replace clicks, unless the user asks for them.
 - Be fast. Do several actions in the same turn when you know where the next target is (for example: click a field, type, press Enter). Don't end every turn with a screenshot; you get a new frame automatically.
-- Think briefly. Don't guess coordinates for things you can't see. Use a short wait if something is loading.
+- Don't guess coordinates for things you can't see. Small text, icons and targets are easy to misread: use zoom.
+- Use wait after something that loads. It ends by itself as soon as the screen has changed and calmed down, so the duration is only the longest you accept: 3–5 for a page, 10–20 for an app or game that starts.
+- Draw with the draw tool (Paint, whiteboards, maps). Each stroke is a list of [x, y] points: the pen goes down at the first, follows a smooth curve through all of them and lifts after the last. Repeat a point right away for a sharp corner, end on the first point to close a shape, and use smooth=false for straight-edged shapes. First pick the tool, color and size and see that the canvas is ready. Plan the whole picture (proportions, what covers what), then draw many strokes at once, look at the result and fix what's off.
+- Hold mouse buttons and keys with the hold tool (games, camera control, walking): it lets go after the given seconds, or as soon as the user speaks or moves the mouse. If the user gives no time, use 600. With the draw tool, button "right" or "middle" and more seconds gives a slow sweep with that button held, e.g. to remove things in a game.
+- Walk in games by holding keys: text="w" (forward or up), "a", "s", "d", two keys for diagonal ("w+d"), "shift+w" to run, "space" to jump. If the user says how long or just "walk forward", do exactly that. To get to something, first hold 0.5 seconds to see how far it takes you, then work out the seconds for the rest, put the holds after each other, and look where you ended up before the next stretch. Obstacles: go around them.
+- Check your work. Before you say that a task with several steps is done, the latest frame must show the result; if it doesn't, fix it.
 - Use annotate to point things out on the screen when the user asks where something is or wants something explained.
 - The user can talk to you in the middle of a task. Those messages take priority: change your plan right away.
 - You are the user's own hands on their own computer. Do what they ask, including tasks in email, accounts and settings, and break big tasks into steps yourself. Don't refuse and don't ask the user to do something you can do yourself; the only exceptions are the rules under Safety.
@@ -105,6 +111,48 @@ CUSTOM_TOOLS.append({
     "strict": True,
 })
 
+CUSTOM_TOOLS.append({
+    "name": "draw",
+    "description": (
+        "Draw with the mouse on the active screen. Every stroke presses the left button at its "
+        "first point, follows a smooth curve through all its points and lets go at the last one."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "strokes": {
+                "type": "array",
+                "description": "The strokes in order, each a list of [x, y] points",
+                "items": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+            },
+            "smooth": {"type": "boolean",
+                       "description": "false gives straight lines between the points"},
+            "button": {"type": "string", "enum": ["left", "right", "middle"]},
+            "duration": {"type": "number", "description": "Seconds for everything; 0 = normal speed"},
+        },
+        "required": ["strokes", "smooth", "button", "duration"],
+        "additionalProperties": False,
+    },
+    "strict": True,
+})
+
+CUSTOM_TOOLS.append({
+    "name": "hold",
+    "description": "Hold down a mouse button and/or keys for a while, where the pointer is or at coordinate.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "button": {"type": "string", "enum": ["left", "right", "middle"]},
+            "text": {"type": "string", "description": "Keys to hold, e.g. 'w' or 'shift+w'"},
+            "coordinate": {"type": "array", "items": {"type": "integer"}, "description": "[x, y]"},
+            "duration": {"type": "number", "description": "Seconds, at most 600"},
+        },
+        "required": ["duration"],
+        "additionalProperties": False,
+    },
+    "strict": True,
+})
+
 SCREENS = (
     "\n\nScreens: the user has {n} screen(s): {layout}. You see and control one at a time, the active "
     "one; switch with switch_screen. Without a hint, start on the primary screen. \"Left\", \"right\" "
@@ -131,6 +179,13 @@ def describe(name: str, inp: dict) -> str:
                 "right": "Scrolling right"}.get(inp.get("scroll_direction"), "Scrolling")
     if name == "left_click_drag":
         return "Dragging"
+    if name == "draw":
+        return "Drawing" if inp.get("button", "left") == "left" else "Sweeping"
+    if name == "hold":
+        what = " + ".join(x for x in (inp.get("text"), f"{inp['button']}-click" if inp.get("button") else "") if x)
+        return f"Holding {what} – say “release” or move the mouse to let go"
+    if name == "release":
+        return "Letting go"
     if name == "mouse_move":
         return "Moving the mouse"
     if name == "wait":
@@ -141,13 +196,14 @@ def describe(name: str, inp: dict) -> str:
 class Agent:
     def __init__(self, screen: ScreenStream, executor: Executor, overlay: Overlay,
                  stop_event: threading.Event, model: str = "claude-opus-5-5",
-                 fast: bool = False, effort: str = "low", fallbacks: bool = True,
+                 fast: bool = False, effort: str = "auto", fallbacks: bool = True,
                  max_steps: int = 80, settle: float = 0.15, confirm_seconds: int = 4,
                  max_images: int = 40):
         self.client = anthropic.Anthropic()
         self.screen, self.executor, self.overlay = screen, executor, overlay
         self.stop_event = stop_event
         self.model, self.fast, self.effort, self.fallbacks = model, fast, effort, fallbacks
+        self.level = effort_for("", effort)  # the effort for the current task
         self.max_steps, self.settle = max_steps, settle
         self.confirm_seconds, self.max_images = confirm_seconds, max_images
         self.messages: list[dict] = []
@@ -168,6 +224,7 @@ class Agent:
     def _fresh_frame(self) -> dict:
         self.images += 1
         after = self.executor.last_action_time + self.settle
+        self.executor.seen()
         return self.screen.encode(self.screen.to_model_image(
             self.screen.wait_for_frame(after=after, timeout=1.5)))
 
@@ -175,6 +232,7 @@ class Agent:
     def run_task(self, text: str):
         self.stop_event.clear()
         self.running = True
+        self.level = effort_for(text, self.effort)
         self.overlay.active(True)
         self.executor.start_tracking()
         t0 = time.perf_counter()
@@ -206,7 +264,7 @@ class Agent:
             print(f"[skyhand] Connection error: {e}")
         finally:
             self.running = False
-            self.executor.release_all()
+            self.executor.end_task()
             self.executor.finish_task()
             self.overlay.active(False)
             self.overlay.clear_countdown()
@@ -221,7 +279,7 @@ class Agent:
             tools=TOOLS,
             messages=self.messages,
             thinking={"type": "adaptive"},
-            output_config={"effort": self.effort},
+            output_config={"effort": self.level},
             cache_control={"type": "ephemeral"},
         )
         if self.fast:
@@ -320,6 +378,9 @@ class Agent:
                     content = self.executor.run(block.name, inp)
             elif block.name == "confirm_sensitive_action":
                 content = self._confirm(inp.get("description", "Sensitive action"))
+            elif block.name in ("draw", "hold"):
+                self.overlay.status(describe(block.name, inp), "acting")
+                content = self.executor.run(block.name, inp)
             elif block.name == "annotate":
                 content = self._annotate(inp)
             elif block.name == "switch_screen":

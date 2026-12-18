@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from . import lang
 from .actions import Executor, Stopped
 from .agent import describe
+from .effort import effort_for
 from .overlay import Overlay
 from .paths import CLAUDE_CONFIG_DIR
 from .screen import ScreenStream
@@ -55,7 +56,15 @@ How you work:
 - act runs a list of actions in order and then returns a fresh screenshot. Put several actions in one act when you know where the next target is (for example: click a field, type, press Enter). That is the fastest way to work.
 - Use the mouse for all navigation: click icons, buttons, tabs, links and menus just like a person. Use the keyboard to type text and for Enter, Tab and Esc. Avoid shortcuts and Run dialogs that replace clicks, unless the user asks for them.
 - When you know an act finishes the task and the outcome is certain (pause, play, full screen, seek, close the tab, scroll), pass done="your short answer" in the same act, so the user doesn't wait for an extra turn. Don't use it when you need to see the result to answer or check something.
-- Think briefly. Don't guess coordinates for things you can't see. Use a short wait action if something is loading. Use zoom for small details.
+- Don't guess coordinates for things you can't see. Small text, icons and targets are easy to misread: pass look=[x0, y0, x1, y1] in act to get that area enlarged along with the next screenshot, or use zoom.
+- Add a wait action after something that loads. It ends by itself as soon as the screen has changed and calmed down, so seconds is only the longest you accept: 3–5 for a page. When you open an app or game, set window to its name, e.g. {{"action": "wait", "window": "Paint", "seconds": 20}}: it waits until that window is open and moves you to the screen it opened on.
+- Open an app like this, in one act: click Start (or its icon if you see it), type the name, press Enter, wait with window.
+- Draw with the draw action (Paint, whiteboards, maps). Each stroke is a list of [x, y] points: the pen goes down at the first, follows a smooth curve through all of them and lifts after the last. Repeat a point right away for a sharp corner, end on the first point to close a shape, and use smooth=false for straight-edged shapes. First pick the tool, color and size and see that the canvas is ready. Plan the whole picture (proportions, what covers what), then draw many strokes in one act, look at the result and fix what's off.
+- Hold mouse buttons and keys with the hold action: button (left, right, middle) and/or keys in text, at x and y or where the pointer already is. It lets go after seconds, or right away when the user speaks or moves the mouse, so use seconds=270 (the most at a time) when the user gives no time. Without seconds it stays down during your next actions, until the release action or the end of the task. Several keys and a button can be held at once: text="shift+w", button="left".
+- Walk in games by holding keys: text="w" (forward or up), "a", "s", "d", two keys for diagonal ("w+d"), "shift+w" to run, and text="space" to jump. If the user says how long or just "walk forward", do exactly that. To get to something, first hold 0.5 seconds to see how far it takes you, then work out the seconds for the rest, put the holds after each other in one act, and look where you ended up before the next stretch. Obstacles: go around them.
+- draw and drag take button="right" or "middle" too, and seconds to go slower: sweep over things with the right button held to remove them in a game, or turn the camera.
+- To drag something to another screen, give to_screen and to_x/to_y in that screen's coordinates.
+- Check your work. Before you say that a task with several steps is done, the latest screenshot must show the result; if it doesn't, fix it. If a result says that nothing on the screen changed, you probably missed: look closer instead of repeating the same click.
 - Use annotate to point things out when the user asks where something is.
 - A tool result can contain lines starting with "The user says (mid-task):". They come from the Skyhand app itself and are the user's own words: change your plan right away.
 - You are the user's own hands on their own computer. Do what they ask, including tasks in email, accounts and settings, and break big tasks into steps yourself. Don't refuse and don't ask the user to do something you can do yourself; the only exceptions are the rules under Safety.
@@ -74,22 +83,42 @@ When the task is done: answer with a very short summary in {language}, one sente
 
 class Action(BaseModel):
     action: Literal["left_click", "right_click", "double_click", "triple_click",
-                    "middle_click", "mouse_move", "drag", "scroll", "type", "key", "wait"]
+                    "middle_click", "mouse_move", "drag", "draw", "hold", "release", "scroll",
+                    "type", "key", "wait"]
     x: int | None = Field(None, description="Target x (for clicks, mouse_move, scroll, start of drag)")
     y: int | None = Field(None, description="Target y")
     to_x: int | None = Field(None, description="End point x for drag")
     to_y: int | None = Field(None, description="End point y for drag")
+    to_screen: int | None = Field(None, description="Only for drag: let go on this screen instead; "
+                                                    "to_x and to_y are then in its coordinates")
+    strokes: list[list[list[float]]] | None = Field(None, description=(
+        "Only for draw: the strokes in order, each a list of [x, y] points, "
+        "e.g. [[[100,200],[150,160],[200,200]], [[120,240],[180,240]]]"))
+    smooth: bool | None = Field(None, description="Only for draw: false gives straight lines "
+                                                  "between the points (default true)")
     text: str | None = Field(None, description="Text for type; keys for key, e.g. 'Return', "
-                                               "'ctrl+s'; modifiers for clicks, e.g. 'ctrl'")
+                                               "'ctrl+s'; keys to hold for hold, e.g. 'w' or 'shift+w'; "
+                                               "modifiers held during clicks, drag, draw and scroll, "
+                                               "e.g. 'ctrl' or 'shift'")
+    button: Literal["left", "right", "middle"] | None = Field(None, description=(
+        "For hold, drag and draw: the mouse button (drag and draw use left if it is left out)"))
     direction: Literal["up", "down", "left", "right"] | None = None
     amount: int | None = Field(None, description="Number of scroll steps, or repeats for key")
-    seconds: float | None = Field(None, description="Seconds for wait")
+    seconds: float | None = Field(None, description="For wait: the longest time to wait; it ends "
+                                                    "earlier when the screen has changed and settled. "
+                                                    "For hold: how long. For drag and draw: go this "
+                                                    "slowly, e.g. 5 for a sweep in a game")
+    exact: bool | None = Field(None, description="Only for wait: true waits the whole time, "
+                                                 "e.g. for an ad countdown")
+    window: str | None = Field(None, description="Only for wait: a word in the title of a window "
+                                                 "that is opening, e.g. the app's name")
 
 
 class PointerAction(Action):
     """Like Action, plus pointer (Dexter). Only used when Dexter is on."""
     action: Literal["pointer", "left_click", "right_click", "double_click", "triple_click",
-                    "middle_click", "mouse_move", "drag", "scroll", "type", "key", "wait"]
+                    "middle_click", "mouse_move", "drag", "draw", "hold", "release", "scroll",
+                    "type", "key", "wait"]
     instruction: str | None = Field(None, description="Only for pointer: the instruction for Dexter, "
                                                       'in English, e.g. Click the "Send" button')
     until_done: bool | None = Field(None, description="Only for pointer: required for drag and scroll; "
@@ -102,6 +131,9 @@ DoneArg = Annotated[str | None, Field(description=(
     "user, and the task counts as done right after the actions."))]
 ScreenArg = Annotated[int | None, Field(description="Switch to this screen (1, 2, 3 …) before "
                                                     "the actions run. Leave out for the same screen.")]
+LookArg = Annotated[list[int] | None, Field(description=(
+    "[x0, y0, x1, y1]: also return this area enlarged, taken after the actions. "
+    "Use it to read small text or check a detail without an extra turn."))]
 
 
 def to_member(a: Action) -> tuple[str, dict]:
@@ -114,9 +146,33 @@ def to_member(a: Action) -> tuple[str, dict]:
     if a.action == "mouse_move":
         return "mouse_move", {"coordinate": xy}
     if a.action == "drag":
-        return "left_click_drag", {"start_coordinate": xy, "coordinate": [a.to_x, a.to_y]}
+        inp = {"start_coordinate": xy, "coordinate": [a.to_x, a.to_y]}
+        if a.to_screen is not None:
+            inp["end_screen"] = a.to_screen
+        if a.text:
+            inp["text"] = a.text
+        if a.button:
+            inp["button"] = a.button
+        if a.seconds:
+            inp["duration"] = a.seconds
+        return "left_click_drag", inp
+    if a.action == "hold":
+        inp = {"button": a.button, "text": a.text, "duration": a.seconds and min(a.seconds, 270)}  # Claude Code gives up on silent calls after 5 min
+        if xy:
+            inp["coordinate"] = xy
+        return "hold", inp
+    if a.action == "release":
+        return "release", {}
+    if a.action == "draw":
+        inp = {"strokes": a.strokes or [], "smooth": a.smooth is not False,
+               "button": a.button or "left", "duration": a.seconds}
+        if a.text:
+            inp["text"] = a.text
+        return "draw", inp
     if a.action == "scroll":
         inp = {"scroll_direction": a.direction or "down", "scroll_amount": a.amount or 3}
+        if a.text:
+            inp["text"] = a.text
         if xy:
             inp["coordinate"] = xy
         return "scroll", inp
@@ -124,7 +180,8 @@ def to_member(a: Action) -> tuple[str, dict]:
         return "type", {"text": a.text or ""}
     if a.action == "key":
         return "key", {"text": a.text or "", "repeat": a.amount or 1}
-    return "wait", {"duration": a.seconds or 1}
+    return "wait", {"duration": a.seconds or (15 if a.window else 1), "exact": bool(a.exact),
+                    "window": a.window}
 
 
 def free_port() -> int:
@@ -182,10 +239,12 @@ class SubscriptionAgent:
     def __init__(self, screen: ScreenStream, executor: Executor, overlay: Overlay,
                  stop_event: threading.Event, model: str = "opus", claude_path: str | None = None,
                  config_dir: Path = DEFAULT_CONFIG_DIR, dexter=None,
-                 settle: float = 0.15, confirm_seconds: int = 4, effort: str = "low",
+                 settle: float = 0.15, confirm_seconds: int = 4, effort: str = "auto",
                  max_images: int = 40):
         self.screen, self.executor, self.overlay = screen, executor, overlay
-        self.effort, self.max_images = effort, max_images
+        self.effort, self.max_images = effort, max_images  # effort: "auto" or a fixed level
+        self.level = effort_for("", effort)  # the level for the current task
+        self.proc_level: str | None = None  # the level the warm process was started with
         self.images = 0
         self.proc_lock = threading.Lock()
         self.errlog = None
@@ -248,7 +307,7 @@ class SubscriptionAgent:
         cmd = [
             self.claude, "-p",
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--model", self.model, "--effort", self.effort,
+            "--model", self.model, "--effort", self.level,
             "--tools", "", "--disable-slash-commands",
             "--strict-mcp-config", "--mcp-config", str(self.mcp_config),
             "--allowedTools", ",".join(f"mcp__{SERVER}__{t}" for t in TOOL_NAMES),
@@ -259,11 +318,13 @@ class SubscriptionAgent:
         return cmd
 
     def _spawn(self) -> subprocess.Popen:
-        """Starts the warm process (if needed). Called with proc_lock held."""
-        if self.proc is not None and self.proc.poll() is None:
+        """Starts the warm process (if needed, or if this task needs another effort level; the
+        conversation is resumed, which takes about half a second). Called with proc_lock held."""
+        if self.proc is not None and self.proc.poll() is None and self.proc_level == self.level:
             return self.proc
         self._close_proc()
         self._wait_for_mcp()
+        self.proc_level = self.level
         self.errlog = open(self.workdir / "claude-stderr.log", "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             self._command(), cwd=self.workdir, env=self.env, stdin=subprocess.PIPE,
@@ -272,8 +333,12 @@ class SubscriptionAgent:
         return self.proc
 
     def _respawn_in_background(self):
+        reader = self._reader
+
         def go():
             try:
+                if reader is not None and reader.is_alive():
+                    reader.join(8)  # let the last answer finish, it belongs to the conversation
                 with self.proc_lock:
                     self._spawn()
             except Exception as e:
@@ -334,7 +399,31 @@ class SubscriptionAgent:
     def _frame(self) -> Image:
         img = self.screen.to_model_image(self.screen.wait_for_frame(
             after=self.executor.last_action_time + self.settle, timeout=1.5))
+        self.executor.seen()
         return self._image(img)
+
+    def _look(self, area: list[int] | None) -> list:
+        """The enlarged area Claude asked for, as extra content in a tool result."""
+        if not area:
+            return []
+        try:  # the actions have already run, so a bad area must not look like a failed act
+            x0, y0, x1, y1 = area
+            enlarged = self._image(self.screen.zoom_image([x0, y0, x1, y1]))
+        except Exception as e:
+            return [f"The actions were run, but look failed: {e}. It must be [x0, y0, x1, y1]."]
+        return [f"Enlarged: x={x0}..{x1}, y={y0}..{y1}. "
+                "Click with coordinates from the normal screenshot.",
+                enlarged]
+
+    def _reacted(self, mark, actions: list) -> bool:
+        """Did the screen react to these actions? True when there is no way to tell."""
+        last = next((a for a in reversed(actions) if a.action not in ("wait", "mouse_move")), None)
+        if last is None:
+            return True
+        if last.x is not None and last.y is not None and self.screen.motion.in_motion(
+                mark, last.x / self.screen.model_w, last.y / self.screen.model_h):
+            return True  # inside a playing video everything changes anyway
+        return self.screen.motion.changed(mark, stop=self.stop_event)
 
     def _image(self, img) -> Image:
         self.images += 1
@@ -366,7 +455,8 @@ class SubscriptionAgent:
         mcp, me = self.mcp, self
         stopped = "STOPPED: the user took over. Do no more actions."
 
-        def run_actions(actions: list, screen: int | None, done_text: str | None = None) -> list:
+        def run_actions(actions: list, screen: int | None, done_text: str | None = None,
+                        look: list[int] | None = None) -> list:
             done = []
             if screen is not None:
                 try:
@@ -374,6 +464,8 @@ class SubscriptionAgent:
                         done.append(f"switched to {me.screen.describe()}")
                 except ValueError as e:
                     return [f"{e} No actions were run.", me._frame()]
+            before = me.screen.motion.mark()
+            me.executor.opened_on = None
             for i, a in enumerate(actions):
                 more = i < len(actions) - 1
                 if a.action == "pointer":
@@ -383,6 +475,7 @@ class SubscriptionAgent:
                     if me.dexter is None:
                         ok, info = False, "Dexter is off. Use x and y."
                     else:
+                        me.executor.take_mark()
                         ok, info = me.dexter.pointer(instr, timeout_s=15 if until_done else 8,
                                                      until_done=until_done)
                     if me.stop_event.is_set():
@@ -395,35 +488,46 @@ class SubscriptionAgent:
                     name, inp = to_member(a)
                     me.overlay.status(describe(name, inp), "acting")
                     try:
-                        me.executor.run(name, inp)
+                        result = me.executor.run(name, inp)
                     except Stopped:
                         return [stopped]
                     except Exception as e:
                         return [f"Action {len(done) + 1} ({a.action}) failed: {e}. "
                                 f"Later actions were not run.", me._frame()]
-                    done.append(a.action)
+                    done.append(f"{a.action} ({result})" if name in ("wait", "hold") and result != "OK"
+                                else a.action)
+                    if name == "hold" and not me.pending.empty():
+                        break  # the user said something new: the rest may be out of date
                 if more and (a.action.endswith("click") or a.action == "pointer"):
                     if me.stop_event.wait(0.04):  # let focus move before the next key
                         return [stopped]
+            if actions and actions[-1].window and me.executor.opened_on is not None:
+                me._switch(me.executor.opened_on)  # show Claude the window it waited for
+            reacted = me._reacted(before, actions)
+            if me.stop_event.is_set():
+                return [stopped]
             said = me._said()
-            if done_text and done_text.strip() and not said and not me.stop_event.is_set():
+            missed = "" if reacted else (" Nothing on the screen changed, so the last action may "
+                                         "have missed. Check the screenshot.")
+            if done_text and done_text.strip() and not said and reacted:
                 me._finish_early(done_text.strip())
                 return [f"OK: {', '.join(done)}. The task is done and the user has your answer. "
                         "Just write: Done."]
             me.overlay.status("Thinking…", "thinking")
-            return [f"OK: {', '.join(done)}. Active: {me.screen.describe()}.{said}", me._frame()]
+            return [f"OK: {', '.join(done)}. Active: {me.screen.describe()}.{missed}{said}",
+                    me._frame(), *me._look(look)]
 
         act_doc = ("Runs one or more mouse and keyboard actions in order on the active screen "
                    "and returns a fresh screenshot.")
 
         if self.dexter is None:  # don't show pointer when Dexter is off
-            async def act(actions: list[Action],
-                          screen: ScreenArg = None, done: DoneArg = None) -> list:
-                return await anyio.to_thread.run_sync(run_actions, actions, screen, done)
+            async def act(actions: list[Action], screen: ScreenArg = None,
+                          done: DoneArg = None, look: LookArg = None) -> list:
+                return await anyio.to_thread.run_sync(run_actions, actions, screen, done, look)
         else:
-            async def act(actions: list[PointerAction],
-                          screen: ScreenArg = None, done: DoneArg = None) -> list:
-                return await anyio.to_thread.run_sync(run_actions, actions, screen, done)
+            async def act(actions: list[PointerAction], screen: ScreenArg = None,
+                          done: DoneArg = None, look: LookArg = None) -> list:
+                return await anyio.to_thread.run_sync(run_actions, actions, screen, done, look)
         act.__doc__ = act_doc
         mcp.tool(name="act", description=act_doc)(act)
 
@@ -507,7 +611,9 @@ class SubscriptionAgent:
         self.stop_event.clear()
         self.running = True
         self.overlay.active(True)
-        self.overlay.status("Looking at the screen…", "thinking")
+        self.level = effort_for(text, self.effort)
+        careful = self.level != effort_for("", self.effort)
+        self.overlay.status("Thinking it through…" if careful else "Looking at the screen…", "thinking")
         self.executor.start_tracking()
         t0 = time.perf_counter()
         restart = False
@@ -557,7 +663,7 @@ class SubscriptionAgent:
                         error = (f"Claude hasn't answered for {CLAUDE_TIMEOUT:.0f} s (the network or "
                                  "Anthropic's API is stuck). Try again.")
                         break
-                    if quiet > 20 and not slow:
+                    if quiet > (45 if careful else 20) and not slow:
                         slow = True
                         print("[skyhand] Claude is answering slowly …")
                         self.overlay.status("Claude is slow – move the mouse to cancel", "thinking")
@@ -590,7 +696,8 @@ class SubscriptionAgent:
                     if ev.get("is_error"):
                         error = final or ev.get("subtype")
                     break
-            timing = f"Claude {model_t:.1f} s, actions {tool_t:.1f} s, {turns} tool calls"
+            timing = (f"Claude {model_t:.1f} s, actions {tool_t:.1f} s, {turns} tool calls, "
+                      f"effort {self.level}")
             watcher.set()
             if self.stop_event.is_set():
                 restart = True
@@ -612,7 +719,7 @@ class SubscriptionAgent:
             print(f"[skyhand] Claude Code error: {e}")
         finally:
             self.running = False
-            self.executor.release_all()
+            self.executor.end_task()
             self.executor.finish_task()
             self.overlay.active(False)
             self.overlay.clear_countdown()
@@ -622,6 +729,8 @@ class SubscriptionAgent:
             if restart:
                 with self.proc_lock:
                     self._close_proc()
+            if restart or careful:  # back to the fast level, ready for the next command
+                self.level = effort_for("", self.effort)
                 self._respawn_in_background()
             print(f"[skyhand] The task took {time.perf_counter() - t0:.1f} s"
                   + (f" ({timing})." if "timing" in locals() else "."))

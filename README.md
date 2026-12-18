@@ -23,10 +23,13 @@
 
 - 🎙️ **Hands-free.** Wake word, push to talk, or an always-listening mode that only reacts when you're talking *to* it.
 - 🖱️ **Real mouse and keyboard.** No hidden APIs or scripts: every step is a visible click or key press you can follow and interrupt.
-- 🖥️ **Every screen.** Works across multiple monitors, including portrait ones.
+- 🎨 **Draws.** Smooth pen strokes in Paint, whiteboards and other drawing programs: *"draw a cat"*.
+- 🎮 **Holds.** Right-click, left-click, WASD, space or any other key, several at once, for as long as you want: *"hold shift and W"*, *"walk forward for 5 seconds"* (in games).
+- 🖥️ **Every screen.** Works across multiple monitors, including portrait ones, and drags things between them.
 - 🔒 **Local where it counts.** Speech recognition runs on your own GPU. The audio never leaves your PC.
 - 💳 **Your Claude subscription.** Runs through the official Claude Code CLI on your Claude plan. No API key needed.
 - ⚡ **Fast.** A warm Claude session, a live screen stream and instant local quick commands. Simple tasks take 1.5–2 s.
+- 🎯 **Thinks when it matters.** Everyday commands stay quick; hard ones (drawing, puzzles, forms, lots of files) automatically get more thought.
 - 🧠 **Remembers.** Say *"remember that I like YouTube at 1.5x speed"* and it will next time too.
 
 ## Quick start
@@ -62,6 +65,7 @@ Wait until the console says Whisper is ready, then say **"Hey Claude, what's on 
 | Say **"Hey Claude, always listen"** (or start with `--always-listen`) | Always-listen mode. Off: *"stop listening all the time"* |
 | Type in the console + Enter | A text command |
 | Talk or type while it works | Corrects or changes the task on the fly |
+| Say **"Release"** (or "stop") | Lets go of whatever it holds down, no wake word needed |
 | **Move the mouse** | You take over, it stops right away |
 | Press **Esc twice** quickly | Emergency stop |
 | Right-click the **tray icon** | Pause mic, always listen, new conversation, open memory, start with Windows, quit |
@@ -77,6 +81,8 @@ Short everyday commands run instantly on your PC, without asking Claude:
 | full screen · exit full screen | helskärm · lämna helskärm |
 | close tab · new tab · go back | stäng fliken · ny flik · gå tillbaka |
 | scroll down / up (a lot) · go to the top | scrolla ner / upp (mycket) · till toppen |
+| hold right-click · hold W and space for 10 seconds · release | håll in högerklick · håll in W och space i tio sekunder · släpp |
+| walk forward · go left · run back (when a game is in front) | gå framåt · gå åt vänster · spring bakåt |
 
 Only whole, short sentences count: *"pause the video"* is a quick command, while *"pause the video and send the link to Anna"* goes to Claude. Scrolling works on any screen. Clicking buttons uses Dexter (below), so pause, play and tabs need `--dexter`. If a quick command fails, Claude takes over, and Claude is told about every quick command afterwards.
 
@@ -121,6 +127,7 @@ flowchart LR
 2. **Look.** The active screen is captured about 15 times per second, so a fresh frame is always ready. Claude can also ask for an overview of all monitors and switch between them.
 3. **Think.** A warm Claude Code process gets the command plus a screenshot and calls Skyhand's tools. When it knows an action finishes the task (pause, full screen, …) it answers in the same step.
 4. **Act.** Skyhand's own pointer glides to the target; your real pointer jumps there for the click and right back.
+5. **Check.** Skyhand sees which parts of the screen change. It waits for a page exactly as long as it takes to load, ignores a video that keeps playing, and tells Claude when a click changed nothing, so a miss isn't reported as done. Small text is enlarged before it's read.
 
 ### Optional: Dexter for faster, more precise clicks
 
@@ -139,6 +146,7 @@ Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up
 |---|---|
 | `--language en\|sv\|auto` | The language you speak and Claude answers in (default `en`) |
 | `--always-listen` | Start in always-listen mode |
+| `--effort auto` | How much Claude thinks. `auto` (default) decides per command; `low`, `medium` or `high` fixes it. Say *"think carefully"* to get `high` once |
 | `--dexter` | Use Dexter-1 for clicks |
 | `--follow-up 5` | Seconds it keeps listening after a task (0 = off) |
 | `--no-wake-word` | Push to talk only |
@@ -165,12 +173,16 @@ Dexter runs locally on `127.0.0.1` with a random key, takes 30–70 s to warm up
 | `skyhand/memory.py` | Memory between sessions |
 | `skyhand/screen.py` | Screen stream and multi-monitor handling |
 | `skyhand/actions.py` | Mouse and keyboard, and the take-over watchdog |
+| `skyhand/strokes.py` | Smooth pen strokes for drawing |
+| `skyhand/motion.py` | Sees when the screen changes: smart waiting and missed clicks |
+| `skyhand/windows.py` | Which windows are open, and whether a game is in front |
+| `skyhand/effort.py` | Picks how much Claude thinks about a command |
 | `skyhand/dexter.py` | Windows client for Dexter-1 |
 | `skyhand/overlay.py`, `orb.py`, `bubble.py`, `cursor.py` | The orb, status bubble, countdown and Skyhand's pointer |
 | `skyhand/tray.py` | Tray icon and autostart |
 | `skyhand/lang.py`, `paths.py` | Languages and where files live |
 
-Run the tests with `python -m tests.test_voice` in the Skyhand environment.
+Run the tests with `python -m tests.test_hands` and `python -m tests.test_voice` in the Skyhand environment. `python -m tests.bench` lets the real Claude do a few tasks on a simulated PC and checks the results (it counts towards your plan).
 
 ## FAQ
 

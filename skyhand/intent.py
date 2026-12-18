@@ -32,6 +32,7 @@ Decide whether the NEW piece is directed at the assistant: the user wants the co
 
 For the assistant (for_me = true):
 - Requests about the computer: pause, play, put this video on, next, close the tab, open YouTube, search for …, scroll down, make it bigger, full screen, turn it up, go back. In Swedish: pausa, spela, stäng fliken, öppna YouTube, sök på …, scrolla ner, helskärm, höj ljudet, gå tillbaka.
+- Controlling a game for the user: hold right-click, hold W, hold space, hold shift and W, walk forward, go left, run back, release. In Swedish: håll in högerklick, håll in W, gå framåt, spring åt vänster, släpp. Exception: if it sounds like the user is guiding a friend they play with (a name, "you should", a running conversation), it is background talk.
 - Questions about the screen or for an assistant to answer: what is this?, who is talking?, how much does it cost?, what does this word mean?, how long is the clip?
 - Short follow-ups right after the assistant did something: "one more", "further down", "no, the other one", "louder".
 

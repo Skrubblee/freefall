@@ -9,6 +9,7 @@ Controls:
   Talk/type while it works            -> corrects or changes the task right away
   Move the mouse                      -> you take over, the agent stops
   Esc twice quickly                   -> emergency stop
+  "Hold right-click", "hold W"        -> holds it until you say "release" or move the mouse
   "Pause", "scroll down", "full screen" -> quick commands: done instantly, without asking Claude
   "Remember that …" / "Forget …"      -> memory kept between sessions
   Tray icon (by the clock)            -> pause mic, always listen, memory, start with Windows
@@ -21,6 +22,8 @@ Controls:
 from __future__ import annotations
 
 import argparse
+import atexit
+import ctypes
 import math
 import queue
 import re
@@ -62,7 +65,8 @@ def main():
                     help="API mode only: fast mode (speed=fast, about twice the price per token)")
     ap.add_argument("--model", "--modell", default=None,
                     help="default: 'opus' in subscription mode, 'claude-opus-5-5' in API mode")
-    ap.add_argument("--effort", default="low", choices=["low", "medium", "high"])
+    ap.add_argument("--effort", default="auto", choices=["auto", "low", "medium", "high"],
+                    help="how much Claude thinks: auto = fast for simple commands, more for hard ones")
     ap.add_argument("--whisper", default="large-v3-turbo",
                     help="Whisper model: large-v3-turbo (best), small (faster), base, medium, large-v3")
     ap.add_argument("--fps", type=int, default=15)
@@ -122,9 +126,16 @@ def main():
             dexter.start_in_background()
         agent = SubscriptionAgent(screen, executor, overlay, stop_event, model=args.model,
                                   claude_path=args.claude, dexter=dexter, effort=args.effort)
+    atexit.register(executor.end_task)  # no key may stay down when the program ends …
+    on_close = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(  # … or its window is closed
+        lambda event: (event != 0 and executor.end_task(), 0)[1])
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(on_close, 1)
     commands: queue.Queue[str] = queue.Queue()
-    from .quick import QuickRunner
+    from .quick import QuickRunner, is_release
     quick = QuickRunner(screen, executor, overlay, stop_event, dexter=dexter)
+    # Anything new you say ends a long hold (a held mouse button or key).
+    executor.interrupted = lambda: (not agent.pending.empty()
+                                    or (quick.running and not commands.empty()))
 
     print(f"{len(screen.monitors)} screen(s): {screen.layout_text()}. "
           f"Starting on {screen.active.label(len(screen.monitors))}.")
@@ -141,9 +152,18 @@ def main():
             print("Skyhand isn't logged in yet. Quit and run:  start.bat --login")
 
     def stop(reason: str):
-        if (agent.running or quick.running) and not stop_event.is_set():
+        running = agent.running or quick.running
+        if (running or executor.holding) and not stop_event.is_set():
             print(f"[skyhand] {reason}")
             stop_event.set()
+        if not running:
+            executor.release_all()
+
+    def lets_go(text: str) -> bool:
+        """Something is held down and you want it released."""
+        # Also right after a hold: Claude may be about to start the next one.
+        held = executor.holding or (agent.running and time.time() - executor.held_at < 5)
+        return held and is_release(text)
 
     def command(text: str):
         text = text.strip()
@@ -151,6 +171,9 @@ def main():
             return
         if text.lower().strip(".!?,;\"' ") in STOP_WORDS:
             stop("Stop command.")
+            return
+        if lets_go(text):
+            stop("Let go.")
             return
         low = text.lower()
         if voice and ALWAYS_OFF.search(low):
@@ -216,7 +239,7 @@ def main():
             from .voice import Voice
             voice = Voice(on_text=command, on_status=overlay.status, model_size=args.whisper,
                           wake_word=not args.no_wake_word, on_level=overlay.level,
-                          gate_factory=make_gate, always=args.always_listen)
+                          gate_factory=make_gate, always=args.always_listen, urgent=lets_go)
         except Exception as e:  # e.g. the audio library is missing
             print(f"[voice] Voice control is off ({e}). You can still type commands.")
             voice = None
@@ -307,6 +330,8 @@ def main():
         overlay.run()  # tkinter has to run in the main thread
     except KeyboardInterrupt:  # Ctrl+C in the console: quit quietly
         pass
+    stop_event.set()
+    executor.end_task()
     if tray:
         tray.stop()
     screen.stop()
